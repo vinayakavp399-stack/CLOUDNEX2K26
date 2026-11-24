@@ -2,6 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { Award, Phone, Sparkles, UserCheck, X, Maximize2 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import vinayakPhoto from '../assets/vinayak_photo.jpg';
+import darshanPhoto from '../assets/darshan_photo.jpg';
+import harishPhoto from '../assets/harish_photo.jpg';
+import suhasPhoto from '../assets/suhas_photo.jpg';
+import vinushaPhoto from '../assets/vinusha_photo.jpg';
+import lakshmiPhoto from '../assets/lakshmi_photo.jpg';
+import mahiPhoto from '../assets/mahi_photo.jpg';
+import rishithaPhoto from '../assets/rishitha_photo.jpg';
 
 export default function TeamSection({ embedded = false, initialTab = 'coordinators' }) {
   const { isLight } = useTheme();
@@ -61,46 +68,27 @@ export default function TeamSection({ embedded = false, initialTab = 'coordinato
       institution: 'GM University',
       phone: '7676566133',
       displayPhone: '+91 76765 66133',
-      image: null,
+      image: darshanPhoto,
       initials: 'DG'
     }
   ];
 
-  // Volunteers Data (Mixed order: 11 Volunteers from Dept. of CC & BS)
+  // Volunteers Data (Mixed order: 7 Volunteers from Dept. of CC & BS)
   const volunteers = [
-    {
-      name: 'Sahana',
-      role: 'Student Volunteer',
-      department: 'Dept. of Cloud Computing and Business Systems',
-      institution: 'GM University, Davangere',
-      initials: 'SH'
-    },
     {
       name: 'Harish Gowda',
       role: 'Student Volunteer',
       department: 'Dept. of Cloud Computing and Business Systems',
       institution: 'GM University, Davangere',
+      image: harishPhoto,
       initials: 'HG'
-    },
-    {
-      name: 'Amrutha',
-      role: 'Student Volunteer',
-      department: 'Dept. of Cloud Computing and Business Systems',
-      institution: 'GM University, Davangere',
-      initials: 'AM'
-    },
-    {
-      name: 'Chetan',
-      role: 'Student Volunteer',
-      department: 'Dept. of Cloud Computing and Business Systems',
-      institution: 'GM University, Davangere',
-      initials: 'CH'
     },
     {
       name: 'Vinusha',
       role: 'Student Volunteer',
       department: 'Dept. of Cloud Computing and Business Systems',
       institution: 'GM University, Davangere',
+      image: vinushaPhoto,
       initials: 'VN'
     },
     {
@@ -108,6 +96,7 @@ export default function TeamSection({ embedded = false, initialTab = 'coordinato
       role: 'Student Volunteer',
       department: 'Dept. of Cloud Computing and Business Systems',
       institution: 'GM University, Davangere',
+      image: suhasPhoto,
       initials: 'SC'
     },
     {
@@ -115,20 +104,15 @@ export default function TeamSection({ embedded = false, initialTab = 'coordinato
       role: 'Student Volunteer',
       department: 'Dept. of Cloud Computing and Business Systems',
       institution: 'GM University, Davangere',
+      image: rishithaPhoto,
       initials: 'RS'
-    },
-    {
-      name: 'Harsha',
-      role: 'Student Volunteer',
-      department: 'Dept. of Cloud Computing and Business Systems',
-      institution: 'GM University, Davangere',
-      initials: 'HS'
     },
     {
       name: 'Mahi Jadav',
       role: 'Student Volunteer',
       department: 'Dept. of Cloud Computing and Business Systems',
       institution: 'GM University, Davangere',
+      image: mahiPhoto,
       initials: 'MJ'
     },
     {
@@ -136,6 +120,7 @@ export default function TeamSection({ embedded = false, initialTab = 'coordinato
       role: 'Student Volunteer',
       department: 'Dept. of Cloud Computing and Business Systems',
       institution: 'GM University, Davangere',
+      image: lakshmiPhoto,
       initials: 'LK'
     },
     {
@@ -339,11 +324,20 @@ export default function TeamSection({ embedded = false, initialTab = 'coordinato
         {/* Profile Avatar with Emerald Gradient */}
         <div className="relative shrink-0">
           <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl p-0.5 bg-gradient-to-tr from-emerald-500 via-teal-400 to-cyan-300 shadow-sm sm:shadow-md shadow-emerald-500/30 overflow-hidden">
-            <div className={`w-full h-full rounded-[9px] sm:rounded-[14px] flex items-center justify-center font-race font-black text-xs sm:text-base ${
-              isLight ? 'bg-emerald-100 text-emerald-950 border border-emerald-300' : 'bg-slate-950 text-emerald-300'
-            }`}>
-              {vol.initials}
-            </div>
+            {vol.image ? (
+              <img
+                src={vol.image}
+                alt={vol.name}
+                className="w-full h-full rounded-[9px] sm:rounded-[14px] object-cover object-top"
+                onError={(e) => { e.target.style.display = 'none'; }}
+              />
+            ) : (
+              <div className={`w-full h-full rounded-[9px] sm:rounded-[14px] flex items-center justify-center font-race font-black text-xs sm:text-base ${
+                isLight ? 'bg-emerald-100 text-emerald-950 border border-emerald-300' : 'bg-slate-950 text-emerald-300'
+              }`}>
+                {vol.initials}
+              </div>
+            )}
           </div>
           <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-emerald-500 text-slate-950 flex items-center justify-center text-[7px] sm:text-[8px] shadow font-bold">
             <UserCheck className="w-2 h-2 sm:w-2.5 sm:h-2.5" />
