@@ -405,6 +405,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
         event.type === 'PROBLEMS_ALLOCATION_RESET' ||
         event.type === 'PROBLEM_PUBLISHED' ||
         event.type === 'PROBLEM_UNPUBLISHED' ||
+        event.type === 'PROBLEM_UPDATED' ||
         event.type === 'ROUND_3_RESULTS_TIMER' ||
         event.type === 'WINNER_ANNOUNCEMENT_UPDATED'
       ) {

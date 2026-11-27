@@ -90,8 +90,10 @@ function AppContent() {
           localStorage.removeItem('cloudnex_view');
         } catch {}
       }
+    } else if (isAdmin && currentView === 'team') {
+      setView('admin');
     }
-  }, [isAuthenticated, currentView]);
+  }, [isAuthenticated, isAdmin, currentView]);
 
   // Listen for single-device participant force logout event from telemetry event bus and global 401 interception
   useEffect(() => {

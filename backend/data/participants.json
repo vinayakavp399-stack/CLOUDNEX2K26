@@ -1,0 +1,13 @@
+[
+  {
+    "team_id": "TEAM-01",
+    "team_name": "Cloud Racers",
+    "leader_name": "Darshan G M",
+    "members": [
+      "Harish Gowda",
+      "Suhas C",
+      "Vinusha"
+    ],
+    "password": "Password@123"
+  }
+]

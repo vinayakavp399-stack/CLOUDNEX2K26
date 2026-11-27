@@ -15,8 +15,9 @@ _ROUNDS_TTL: float = 2.0
 
 
 def invalidate_rounds_cache():
-    global _ROUNDS_CACHE
+    global _ROUNDS_CACHE, _ROUNDS_CACHE_TS
     _ROUNDS_CACHE = None
+    _ROUNDS_CACHE_TS = 0
 
 
 async def _get_rounds_and_problems_cached(rounds_col, problems_col):
@@ -211,22 +212,27 @@ async def get_all_rounds(current_user: Optional[dict] = Depends(get_current_user
             assigned_pnum = team.get("assigned_problem_number") if team else None
             problem_doc = None
             if assigned_pid:
-                problem_doc = next((p for p in all_problems if p.get("problem_id") == assigned_pid), None)
-            elif assigned_pnum:
-                problem_doc = next((p for p in all_problems if p.get("problem_number") == assigned_pnum), None)
+                # Prioritize problem statement explicitly belonging to this round
+                problem_doc = next((p for p in all_problems if p.get("problem_id") == assigned_pid and int(p.get("round_number", 1)) == r_num), None)
+                if not problem_doc and r_num == 1:
+                    problem_doc = next((p for p in all_problems if p.get("problem_id") == assigned_pid), None)
+            if not problem_doc and assigned_pnum:
+                problem_doc = next((p for p in all_problems if p.get("problem_number") == assigned_pnum and int(p.get("round_number", 1)) == r_num), None)
+                if not problem_doc and r_num == 1:
+                    problem_doc = next((p for p in all_problems if p.get("problem_number") == assigned_pnum), None)
             
             # Fallback to the official problem statement for this round
             if not problem_doc:
                 if r_num == 2:
                     problem_doc = (
-                        next((p for p in all_problems if p.get("round_number") == 2 and p.get("is_published")), None)
-                        or next((p for p in all_problems if p.get("round_number") == 2), None)
+                        next((p for p in all_problems if int(p.get("round_number", 1)) == 2 and p.get("is_published")), None)
+                        or next((p for p in all_problems if int(p.get("round_number", 1)) == 2), None)
                     )
                 else:
                     problem_doc = (
-                        next((p for p in all_problems if p.get("round_number") == 1 and p.get("is_published")), None)
-                        or next((p for p in all_problems if p.get("round_number") == 1 and p.get("problem_number") == 1), None)
-                        or next((p for p in all_problems if p.get("round_number") == 1), None)
+                        next((p for p in all_problems if int(p.get("round_number", 1)) == 1 and p.get("is_published")), None)
+                        or next((p for p in all_problems if int(p.get("round_number", 1)) == 1 and p.get("problem_number") == 1), None)
+                        or next((p for p in all_problems if int(p.get("round_number", 1)) == 1), None)
                     )
         else:
             # Round 3 does not have a problem statement section (only selection status is shown)
@@ -240,17 +246,11 @@ async def get_all_rounds(current_user: Optional[dict] = Depends(get_current_user
             can_see_problem = False
             
             if r_num in [1, 2]:
-                if r_num == 1:
-                    is_released = bool(
-                        r.get("problem_published", False) or
-                        r.get("status") == RoundState.LIVE or
-                        (problem_doc and problem_doc.get("is_published", False))
-                    )
-                else:
-                    is_released = bool(
-                        (r.get("status") == RoundState.LIVE and r.get("problem_published", False)) or
-                        (problem_doc and problem_doc.get("is_published", False))
-                    )
+                is_released = bool(
+                    r.get("problem_published", False) or
+                    r.get("status") == RoundState.LIVE or
+                    (problem_doc and problem_doc.get("is_published", False))
+                )
 
                 if not is_released:
                     can_see_problem = False

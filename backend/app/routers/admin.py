@@ -26,6 +26,7 @@ from app.models import (
 )
 from app.seed_data import seed_database
 from app.websocket_manager import ws_manager
+from app.routers.rounds import invalidate_rounds_cache
 
 logger = logging.getLogger("cloudnex.admin")
 
@@ -416,6 +417,9 @@ async def open_round(
         "timestamp": now_iso
     })
 
+    # Invalidate cache so participants immediately fetch live status
+    invalidate_rounds_cache()
+
     # Broadcast live race event to all connected browsers
     await ws_manager.broadcast("ROUND_STATUS_CHANGED", {
         "round_number": round_number,
@@ -512,6 +516,7 @@ async def reopen_round(
     })
 
     # Broadcast to all clients
+    invalidate_rounds_cache()
     await ws_manager.broadcast("ROUND_STATUS_CHANGED", {
         "round_number": round_number,
         "status": RoundState.LIVE,
@@ -564,6 +569,7 @@ async def close_round(round_number: int, current_admin: dict = Depends(get_curre
     })
 
     # Broadcast to all clients
+    invalidate_rounds_cache()
     await ws_manager.broadcast("ROUND_STATUS_CHANGED", {
         "round_number": round_number,
         "status": RoundState.CLOSED,
@@ -1062,6 +1068,8 @@ async def publish_round_problems(round_number: int, current_admin: dict = Depend
         "timestamp": now_iso
     })
 
+    invalidate_rounds_cache()
+
     # Broadcast real-time notifications to all connected clients
     for r_n in [1, 2]:
         await ws_manager.broadcast("PROBLEM_PUBLISHED", {
@@ -1107,6 +1115,8 @@ async def unpublish_round_problems(round_number: int, current_admin: dict = Depe
         "details": {"round_number": round_number, "is_published": False},
         "timestamp": now_iso
     })
+
+    invalidate_rounds_cache()
 
     # Broadcast status change to re-lock view on participant dashboards
     for r_n in [1, 2]:
@@ -1836,11 +1846,18 @@ async def allocate_problem_statements(
     })
 
     # Broadcast event via telemetry stream
+    invalidate_rounds_cache()
     await ws_manager.broadcast("PROBLEMS_ALLOCATED", {
         "batch_id": batch_id,
         "teams_count": num_teams,
         "timestamp": now_iso
     })
+    for r_n in [1, 2]:
+        await ws_manager.broadcast("PROBLEM_PUBLISHED", {
+            "round_number": r_n,
+            "problem_published": True,
+            "timestamp": now_iso
+        })
 
     return {
         "message": f"Successfully generated balanced random allocation for {num_teams} teams across {num_problems} problem statements!",
@@ -1905,6 +1922,7 @@ async def reset_problem_allocation(
     })
 
     # Broadcast event
+    invalidate_rounds_cache()
     await ws_manager.broadcast("PROBLEMS_ALLOCATION_RESET", {"timestamp": now_iso})
 
     return {
@@ -1990,6 +2008,17 @@ async def create_or_bulk_upload_problems(
         "timestamp": now_iso
     })
 
+    invalidate_rounds_cache()
+    await ws_manager.broadcast("PROBLEM_UPDATED", {
+        "count": len(created),
+        "timestamp": now_iso
+    })
+    for r_num in [1, 2]:
+        await ws_manager.broadcast("ROUND_STATUS_CHANGED", {
+            "round_number": r_num,
+            "timestamp": now_iso
+        })
+
     return {"message": f"Successfully saved {len(created)} problem statements.", "problems": created}
 
 
@@ -2022,8 +2051,24 @@ async def update_problem_statement(
 
     update_fields["updated_at"] = now_iso
     problems_col.update_one({"_id": existing["_id"]}, {"$set": update_fields})
+    updated_doc = problems_col.find_one({"_id": existing["_id"]})
 
-    return problems_col.find_one({"_id": existing["_id"]})
+    invalidate_rounds_cache()
+    if updated_doc:
+        doc_copy = dict(updated_doc)
+        if "_id" in doc_copy:
+            doc_copy["_id"] = str(doc_copy["_id"])
+        await ws_manager.broadcast("PROBLEM_UPDATED", {
+            "problem_id": problem_id,
+            "problem": doc_copy,
+            "timestamp": now_iso
+        })
+        await ws_manager.broadcast("ROUND_STATUS_CHANGED", {
+            "round_number": int(doc_copy.get("round_number", 1)),
+            "timestamp": now_iso
+        })
+
+    return updated_doc
 
 
 

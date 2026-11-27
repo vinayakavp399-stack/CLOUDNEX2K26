@@ -476,9 +476,11 @@ export default function ParticipantDashboard({ onLogout }) {
           if (!Array.isArray(prevRounds)) return prevRounds;
           const updated = prevRounds.map(r => {
             if (Number(r.round_number) === pubRound || !event.data.round_number) {
+              const isPub = Boolean(event.data.problem_published);
               return {
                 ...r,
-                problem_published: Boolean(event.data.problem_published),
+                problem_published: isPub,
+                allocation_status: isPub ? 'RELEASED' : 'NOT_RELEASED',
                 ...(event.data.problem_statement ? { problem_statement: event.data.problem_statement } : {})
               };
             }
@@ -488,13 +490,43 @@ export default function ParticipantDashboard({ onLogout }) {
           return updated;
         });
         fetchData();
+        refreshProfile();
+      }
+
+      // INSTANT PROBLEM STATEMENT UPDATED (0ms)
+      if (event.type === 'PROBLEM_UPDATED' && event.data) {
+        const updatedProblem = event.data.problem;
+        if (updatedProblem) {
+          setRounds(prevRounds => {
+            if (!Array.isArray(prevRounds)) return prevRounds;
+            const updated = prevRounds.map(r => {
+              const currentPs = r.problem_statement;
+              const matchesRound = Number(r.round_number) === Number(updatedProblem.round_number);
+              const matchesId = currentPs && (
+                currentPs.problem_id === updatedProblem.problem_id ||
+                currentPs._id === updatedProblem._id
+              );
+              if (matchesId || (matchesRound && currentPs)) {
+                return {
+                  ...r,
+                  problem_statement: { ...currentPs, ...updatedProblem }
+                };
+              }
+              return r;
+            });
+            try { sessionStorage.setItem('cloudnex_cached_rounds', JSON.stringify(updated)); } catch {}
+            return updated;
+          });
+        }
+        fetchData();
+        refreshProfile();
       }
 
       // 5. PROBLEM UNPUBLISHED / ALLOCATION RESET
       if (event.type === 'PROBLEM_UNPUBLISHED' || event.type === 'PROBLEMS_ALLOCATION_RESET') {
         setRounds(prevRounds => {
           if (!Array.isArray(prevRounds)) return prevRounds;
-          const updated = prevRounds.map(r => ({ ...r, problem_statement: null }));
+          const updated = prevRounds.map(r => ({ ...r, problem_statement: null, allocation_status: 'NOT_RELEASED' }));
           try { sessionStorage.setItem('cloudnex_cached_rounds', JSON.stringify(updated)); } catch {}
           return updated;
         });
@@ -519,6 +551,18 @@ export default function ParticipantDashboard({ onLogout }) {
         event.type === 'LEADERBOARD_UPDATED' ||
         event.type === 'LEADERBOARD_SETTINGS_CHANGED'
       ) {
+        if (event.type === 'PROBLEMS_ALLOCATED') {
+          setRounds(prevRounds => {
+            if (!Array.isArray(prevRounds)) return prevRounds;
+            const updated = prevRounds.map(r => ({
+              ...r,
+              problem_published: true,
+              allocation_status: 'RELEASED'
+            }));
+            try { sessionStorage.setItem('cloudnex_cached_rounds', JSON.stringify(updated)); } catch {}
+            return updated;
+          });
+        }
         fetchData();
         refreshProfile();
       }
@@ -856,7 +900,7 @@ export default function ParticipantDashboard({ onLogout }) {
                   isLight ? 'bg-cyan-100 text-cyan-900 border border-cyan-300' : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
                 }`}>
                   <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-                  <span>{(team?.institution || user?.institution || 'GM UNIVERSITY').toUpperCase()}</span>
+                  <span>GM UNIVERSITY</span>
                 </span>
                 <span className={`px-3 py-1 rounded-full text-xs font-race font-bold tracking-wider ${
                   isLight ? 'bg-red-100 text-red-800 border border-red-300' : 'bg-red-600/30 text-red-400 border border-red-500/40'
@@ -878,7 +922,7 @@ export default function ParticipantDashboard({ onLogout }) {
                 {user?.team_name || team?.team_name || 'Race Team'}
               </h2>
               <p className={`text-xs mt-1.5 font-mono-code leading-relaxed ${isLight ? 'text-slate-600 font-medium' : 'text-slate-400'}`}>
-                Institution: <strong className={isLight ? 'text-cyan-800 font-bold' : 'text-cyan-300'}>{team?.institution || user?.institution || 'GM University'}</strong> &bull; Event: <strong className={isLight ? 'text-slate-900 font-bold' : 'text-slate-200'}>IGNITRON 2K26</strong> &bull; Leader: <strong className={isLight ? 'text-slate-900 font-bold' : 'text-slate-200'}>{team?.leader_name || user?.username}</strong>
+                Institution: <strong className={isLight ? 'text-cyan-800 font-bold' : 'text-cyan-300'}>GM University</strong> &bull; Event: <strong className={isLight ? 'text-slate-900 font-bold' : 'text-slate-200'}>IGNITRON 2K26</strong> &bull; Leader: <strong className={isLight ? 'text-slate-900 font-bold' : 'text-slate-200'}>{team?.leader_name || user?.username}</strong>
                 {memberList.length > 0 && (
                   <> &bull; Members: <strong className={isLight ? 'text-slate-900 font-bold' : 'text-slate-200'}>{memberList.join(', ')}</strong></>
                 )}

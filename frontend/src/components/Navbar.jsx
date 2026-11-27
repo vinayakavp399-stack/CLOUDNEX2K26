@@ -66,23 +66,25 @@ export default function Navbar({ currentView, setView }) {
 
           {/* Navigation Links */}
           <nav className="flex items-center space-x-1 sm:space-x-2 shrink-0">
-            {/* Team tab: visible everywhere */}
-            <button
-              onClick={() => setView('team')}
-              className={`flex items-center space-x-1 px-2 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer shrink-0 ${
-                currentView === 'team'
-                  ? isDark
-                    ? 'text-white bg-amber-600/30 border border-amber-400/50 shadow-sm'
-                    : 'text-amber-900 bg-amber-100 border border-amber-300 shadow-sm font-bold'
-                  : isDark
-                  ? 'text-slate-300 hover:text-white hover:bg-white/5'
-                  : 'text-slate-700 hover:text-amber-700 hover:bg-slate-100'
-              }`}
-              title="Organizing Committee & Coordinators"
-            >
-              <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500" />
-              <span>Team</span>
-            </button>
+            {/* Team tab: visible on main dashboard and participant dashboard only */}
+            {!isAdmin && (
+              <button
+                onClick={() => setView('team')}
+                className={`flex items-center space-x-1 px-2 py-1.5 sm:px-3 sm:py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer shrink-0 ${
+                  currentView === 'team'
+                    ? isDark
+                      ? 'text-white bg-amber-600/30 border border-amber-400/50 shadow-sm'
+                      : 'text-amber-900 bg-amber-100 border border-amber-300 shadow-sm font-bold'
+                    : isDark
+                    ? 'text-slate-300 hover:text-white hover:bg-white/5'
+                    : 'text-slate-700 hover:text-amber-700 hover:bg-slate-100'
+                }`}
+                title="Organizing Committee & Coordinators"
+              >
+                <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500" />
+                <span>Team</span>
+              </button>
+            )}
 
             {/* Authenticated Participant Cockpit Link */}
             {isAuthenticated && !isAdmin && (

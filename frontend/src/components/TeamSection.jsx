@@ -3,12 +3,14 @@ import { Award, Phone, Sparkles, UserCheck, X, Maximize2 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import vinayakPhoto from '../assets/vinayak_photo.jpg';
 import darshanPhoto from '../assets/darshan_photo.jpg';
+import ushaPhoto from '../assets/usha_photo.jpg';
 import harishPhoto from '../assets/harish_photo.jpg';
 import suhasPhoto from '../assets/suhas_photo.jpg';
 import vinushaPhoto from '../assets/vinusha_photo.jpg';
 import lakshmiPhoto from '../assets/lakshmi_photo.jpg';
 import mahiPhoto from '../assets/mahi_photo.jpg';
 import rishithaPhoto from '../assets/rishitha_photo.jpg';
+import trivediPhoto from '../assets/trivedi_photo.jpg';
 
 export default function TeamSection({ embedded = false, initialTab = 'coordinators' }) {
   const { isLight } = useTheme();
@@ -34,7 +36,7 @@ export default function TeamSection({ embedded = false, initialTab = 'coordinato
       institution: 'GM University, Davangere',
       phone: '6361736961',
       displayPhone: '+91 63617 36961',
-      image: null,
+      image: ushaPhoto,
       initials: 'UT'
     },
     {
@@ -128,6 +130,7 @@ export default function TeamSection({ embedded = false, initialTab = 'coordinato
       role: 'Student Volunteer',
       department: 'Dept. of Cloud Computing and Business Systems',
       institution: 'GM University, Davangere',
+      image: trivediPhoto,
       initials: 'MT'
     }
   ];
