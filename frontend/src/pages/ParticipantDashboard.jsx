@@ -794,12 +794,12 @@ export default function ParticipantDashboard({ onLogout }) {
         setActionError('Your team has already submitted for Round 1. Only 1 submission is permitted.');
         return;
       }
-      if (!selectedFile && (!githubUrl || !githubUrl.trim())) {
-        setActionError('Please provide your architecture diagram file (under 2MB) or your GitHub repository link for Round 1.');
+      if (!selectedFile) {
+        setActionError('Please upload your GIF or image architecture submission (under 2MB) for Round 1.');
         return;
       }
-      if (selectedFile && selectedFile.size > 2 * 1024 * 1024) {
-        setActionError('File size exceeds 2MB limit. Please upload a file, diagram, or GIF under 2MB.');
+      if (selectedFile.size > 2 * 1024 * 1024) {
+        setActionError('File size exceeds 2MB limit. Please upload a GIF or image under 2MB.');
         return;
       }
     } else if (selectedRoundNumber === 2) {
@@ -823,9 +823,8 @@ export default function ParticipantDashboard({ onLogout }) {
       const formData = new FormData();
       formData.append('round_number', selectedRoundNumber);
       if (selectedRoundNumber === 1) {
-        // Round 1 submits architecture file and/or GitHub repo link
+        // Round 1 strictly submits architecture GIF/image file
         if (selectedFile) formData.append('file', selectedFile);
-        if (githubUrl && githubUrl.trim()) formData.append('github_url', githubUrl.trim());
       } else if (selectedRoundNumber === 2) {
         // Round 2 strictly only submits GitHub repo link and Live App link
         formData.append('github_url', githubUrl.trim());
@@ -1329,7 +1328,7 @@ export default function ParticipantDashboard({ onLogout }) {
                     <span>{activeSubmission.submitted_at ? new Date(activeSubmission.submitted_at).toLocaleTimeString() : ''}</span>
                   </div>
 
-                  {activeSubmission.github_url && (
+                  {activeSubmission.github_url && selectedRoundNumber !== 1 && (
                     <div className="truncate text-slate-300">
                       GitHub: <a href={activeSubmission.github_url} target="_blank" rel="noreferrer" className="text-cyan-400 underline">{activeSubmission.github_url}</a>
                     </div>
@@ -1386,13 +1385,13 @@ export default function ParticipantDashboard({ onLogout }) {
                   </p>
                   {activeSubmission.file_name && (
                     <div className="pt-2 text-xs font-mono-code flex items-center justify-center space-x-1.5">
-                      <span className="text-slate-400">File on record:</span>
+                      <span className="text-slate-400">GIF / Image on record:</span>
                       <a
                         href={`/api/v1/submissions/file/${activeSubmission.file_path || activeSubmission.file_name}`}
                         target="_blank"
                         rel="noreferrer"
                         className="text-cyan-400 hover:text-cyan-300 underline font-bold inline-flex items-center space-x-1"
-                        title="Click to view blueprint photo/file"
+                        title="Click to view GIF / Image submission"
                       >
                         <Eye className="w-3.5 h-3.5 text-cyan-400" />
                         <span>{activeSubmission.file_name}</span>
@@ -1446,7 +1445,7 @@ export default function ParticipantDashboard({ onLogout }) {
                       <span>Race Control has opened the submission window for Lap 0{selectedRoundNumber}! Submit your solution below.</span>
                     </div>
                   )}
-                  {/* Round 1 Form: File or Photo below 2MB & GitHub repository link */}
+                  {/* Round 1 Form: Strictly GIF / Image submission below 2MB */}
                   {selectedRoundNumber === 1 ? (
                     <div className="space-y-4">
                       {/* 1-Time Submission Only Notice */}
@@ -1455,35 +1454,20 @@ export default function ParticipantDashboard({ onLogout }) {
                         <span><strong className="text-amber-400 font-race uppercase">1-Time Submission Only:</strong> You can only submit once. Further submissions are locked.</span>
                       </div>
 
-                      {/* GitHub Repository URL for Round 1 */}
-                      <div>
-                        <label className="block text-xs font-race text-slate-300 uppercase mb-1.5 flex items-center space-x-1.5">
-                          <GitBranch className="w-3.5 h-3.5 text-cyan-400" />
-                          <span>GitHub Repository Link</span>
-                        </label>
-                        <input
-                          type="url"
-                          value={githubUrl}
-                          onChange={(e) => setGithubUrl(e.target.value)}
-                          placeholder="https://github.com/myteam/cloudnex-architecture"
-                          className="w-full bg-slate-950 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white font-mono-code focus:outline-none focus:border-red-500"
-                        />
-                      </div>
-
-                      {/* Architecture File Upload */}
+                      {/* GIF / Image File Upload */}
                       <div>
                         <label className="block text-xs font-race text-slate-300 uppercase mb-1.5 flex items-center space-x-1.5">
                           <Upload className="w-3.5 h-3.5 text-red-500" />
-                          <span>Upload Architecture File / Photo / GIF (Max 2MB)</span>
+                          <span>Upload Architecture GIF / Image Submission (Max 2MB) <strong className="text-red-400">*</strong></span>
                         </label>
                         <input
                           type="file"
-                          accept=".pdf,.png,.jpg,.jpeg,.webp,.gif"
+                          accept=".gif,.png,.jpg,.jpeg,.webp"
                           onChange={handleFileChange}
                           className="w-full text-xs text-slate-400 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-race file:font-bold file:bg-red-600 file:text-white hover:file:bg-red-500 bg-slate-950 p-2 rounded-xl border border-white/10 cursor-pointer"
                         />
                         <div className="flex items-center justify-between text-[11px] font-mono-code text-slate-400 mt-1.5 px-1">
-                          <span>Accepted: PDF, PNG, JPG, JPEG, GIF</span>
+                          <span>Accepted Formats: GIF, PNG, JPG, JPEG, WEBP</span>
                           <span className="text-amber-400 font-bold">Max 2 MB</span>
                         </div>
                         {selectedFile && (
@@ -1496,7 +1480,7 @@ export default function ParticipantDashboard({ onLogout }) {
 
                       <button
                         type="submit"
-                        disabled={submitting || (!selectedFile && !githubUrl.trim())}
+                        disabled={submitting || !selectedFile}
                         className="w-full py-3 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-race font-bold text-xs uppercase tracking-wider rounded-xl shadow-lg shadow-red-950/60 transition-all flex items-center justify-center space-x-2"
                       >
                         {submitting ? (
@@ -1504,7 +1488,7 @@ export default function ParticipantDashboard({ onLogout }) {
                         ) : (
                           <>
                             <Upload className="w-4 h-4" />
-                            <span>Submit Round 1 Architecture (Final)</span>
+                            <span>Submit Round 1 GIF / Image (Final)</span>
                           </>
                         )}
                       </button>

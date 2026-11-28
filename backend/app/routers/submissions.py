@@ -126,39 +126,37 @@ async def create_or_update_submission(
     file_size_bytes = None
 
     if round_number == 1:
-        # Round 1 accepts architecture blueprint file (under 2MB) and/or GitHub repository link
-        if not (file and file.filename) and not (github_url and github_url.strip()):
+        # Round 1 strictly accepts GIF or image submissions (under 2MB). No GitHub link required.
+        if not (file and file.filename):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="In Round 1, please provide your architecture blueprint file (under 2MB) or your GitHub repository link."
+                detail="In Round 1, please upload your architecture GIF or image submission (under 2MB)."
             )
         
-        if file and file.filename:
-            file_bytes = await file.read()
-            file_size_bytes = len(file_bytes)
-            if file_size_bytes > 2 * 1024 * 1024:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"File size ({file_size_bytes / (1024*1024):.2f}MB) exceeds the 2MB limit for Round 1. Please upload a file under 2MB."
-                )
+        file_bytes = await file.read()
+        file_size_bytes = len(file_bytes)
+        if file_size_bytes > 2 * 1024 * 1024:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"File size ({file_size_bytes / (1024*1024):.2f}MB) exceeds the 2MB limit for Round 1. Please upload a GIF or image under 2MB."
+            )
 
-            original_filename = file.filename
-            ext = Path(original_filename).suffix.lower()
-            round1_allowed = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif"}
-            if ext not in round1_allowed:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Unsupported format '{ext}' for Round 1. Only documents (PDF) or images/animations (PNG, JPG, JPEG, GIF, WEBP) under 2MB are accepted."
-                )
+        original_filename = file.filename
+        ext = Path(original_filename).suffix.lower()
+        round1_allowed = {".gif", ".png", ".jpg", ".jpeg", ".webp"}
+        if ext not in round1_allowed:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unsupported format '{ext}' for Round 1. Only GIF or image submissions (GIF, PNG, JPG, JPEG, WEBP) under 2MB are accepted."
+            )
 
-            safe_filename = f"{team_id}_r{round_number}_{uuid.uuid4().hex[:8]}{ext}"
-            file_record_path = safe_filename
-            file_content_type = mimetypes.guess_type(original_filename)[0] or file.content_type or "application/octet-stream"
-            file_base64 = base64.b64encode(file_bytes).decode("utf-8")
+        safe_filename = f"{team_id}_r{round_number}_{uuid.uuid4().hex[:8]}{ext}"
+        file_record_path = safe_filename
+        file_content_type = mimetypes.guess_type(original_filename)[0] or file.content_type or "application/octet-stream"
+        file_base64 = base64.b64encode(file_bytes).decode("utf-8")
 
-        # Keep github_url if provided for Round 1, clear deployed_url
-        if github_url:
-            github_url = github_url.strip()
+        # Round 1 contains only the GIF/image submission; no GitHub or deployed links
+        github_url = None
         deployed_url = None
 
     elif round_number == 2:
@@ -221,8 +219,8 @@ async def create_or_update_submission(
         "team_id": team_id,
         "team_name": team_name,
         "round_number": round_number,
-        "github_url": github_url.strip() if github_url else (existing_sub.get("github_url") if existing_sub else None),
-        "deployed_url": deployed_url.strip() if deployed_url else (existing_sub.get("deployed_url") if existing_sub else None),
+        "github_url": None if round_number == 1 else (github_url.strip() if github_url else (existing_sub.get("github_url") if existing_sub else None)),
+        "deployed_url": None if round_number == 1 else (deployed_url.strip() if deployed_url else (existing_sub.get("deployed_url") if existing_sub else None)),
         "deployment_instructions": deployment_instructions.strip() if deployment_instructions else (existing_sub.get("deployment_instructions") if existing_sub else None),
         "implementation_summary": implementation_summary.strip() if implementation_summary else (existing_sub.get("implementation_summary") if existing_sub else None),
         "architecture_notes": architecture_notes.strip() if architecture_notes else (existing_sub.get("architecture_notes") if existing_sub else None),

@@ -6,24 +6,10 @@
     "role": "admin",
     "team_id": null,
     "team_name": "Race Control HQ",
-    "hashed_password": "$2b$06$56grSxPDZ/khs3HNAWxk9.3V3rHZTxpu6KgIuMDw4L9GSTkpHf0/G",
+    "hashed_password": "$2b$06$Gbq7vVowQVUuggFf9bg1fe3BKzv5vIeUtuCd281tS8Xccy4jLYf6e",
     "created_at": "2026-10-13T06:14:35.535492",
     "active_session": false,
     "active_session_token": null,
     "last_active": "2026-11-27T16:58:13.596692"
-  },
-  {
-    "_id": "6b09b605e9cba2debc160e1a",
-    "username": "1",
-    "email": "1@cloudnex.gmu.ac.in",
-    "role": "participant",
-    "team_id": "1",
-    "team_name": "w",
-    "leader_name": "q",
-    "hashed_password": "$2b$06$jTKyCRnJoWut7QTeZS83GeJ4cPzOyMQi7wVDYUwZI2Q7L6ZnS96Ee",
-    "active_session": true,
-    "active_session_token": "3cb9e7a6-2da2-41e7-842b-e54c2e323374",
-    "last_active": "2026-11-27T17:53:52.220964",
-    "created_at": "2026-11-27T16:55:33.370444+00:00"
   }
 ]

@@ -4,6 +4,7 @@ import { useTheme } from '../context/ThemeContext';
 import vinayakPhoto from '../assets/vinayak_photo.jpg';
 import darshanPhoto from '../assets/darshan_photo.jpg';
 import ushaPhoto from '../assets/usha_photo.jpg';
+import poojaPhoto from '../assets/pooja_photo.jpg';
 import harishPhoto from '../assets/harish_photo.jpg';
 import suhasPhoto from '../assets/suhas_photo.jpg';
 import vinushaPhoto from '../assets/vinusha_photo.jpg';
@@ -47,7 +48,7 @@ export default function TeamSection({ embedded = false, initialTab = 'coordinato
       institution: 'GM University, Davangere',
       phone: '6363725690',
       displayPhone: '+91 63637 25690',
-      image: null,
+      image: poojaPhoto,
       initials: 'PK'
     }
   ];

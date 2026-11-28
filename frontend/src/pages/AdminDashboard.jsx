@@ -3692,16 +3692,16 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                                         setPreviewFile({
                                           url: fileUrl,
                                           filename: sub.file_name || fileName,
-                                          title: `${t.team_name} • Round 1 Architecture Blueprint`,
+                                          title: `${t.team_name} • Round 1 GIF / Image Submission`,
                                           teamName: t.team_name,
                                           isPdf: (fileName || '').toLowerCase().endsWith('.pdf')
                                         });
                                       }}
                                       className="px-2.5 py-1 rounded-lg bg-amber-950/80 hover:bg-amber-900 border border-amber-500/50 text-amber-300 hover:text-white font-bold transition-all flex items-center space-x-1.5 shadow-sm cursor-pointer"
-                                      title="Click to open architecture blueprint file/photo in portal"
+                                      title="Click to view GIF / image submission in portal"
                                     >
                                       <Eye className="w-3.5 h-3.5 text-amber-400" />
-                                      <span>View Blueprint ({sub.file_name || 'File'})</span>
+                                      <span>View GIF / Image ({sub.file_name || 'File'})</span>
                                     </button>
                                     <a
                                       href={`/api/v1/submissions/file/${sub.file_path || sub.file_name}`}
