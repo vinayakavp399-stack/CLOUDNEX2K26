@@ -16,10 +16,14 @@
     "scores": {},
     "created_at": "2026-11-28T11:07:17.692341",
     "registered_at": "2026-11-28T11:07:17.692341",
-    "allocated_at": "2026-11-28T11:08:40.206108",
-    "allocation_batch_id": "BATCH-F3DC89E5",
-    "assigned_problem_id": "PS-09",
-    "assigned_problem_number": 9,
-    "assigned_problem_title": "AI-Driven Tire Degradation & Weather Predictive Microservices"
+    "director_feedback": "",
+    "is_qualified_r3": false,
+    "scores_by_round": {},
+    "status": "ACTIVE",
+    "allocated_at": "2026-11-28T11:29:13.028982",
+    "allocation_batch_id": "BATCH-32C57329",
+    "assigned_problem_id": "PS-03",
+    "assigned_problem_number": 3,
+    "assigned_problem_title": "High-Frequency Grand Prix Lap Timing & Multi-Region Synchronization"
   }
 ]

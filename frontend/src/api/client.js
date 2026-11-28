@@ -330,6 +330,15 @@ export const api = {
       if (url) endpoint += `?url=${encodeURIComponent(url)}`;
       return request(endpoint, { method: 'POST' });
     },
+    getGoogleScriptUrl: async () => {
+      return request('/integrations/google-script/url');
+    },
+    updateGoogleScriptUrl: async (url) => {
+      return request('/integrations/google-script/url', {
+        method: 'POST',
+        body: JSON.stringify({ url })
+      });
+    },
     deleteTeam: async (teamId) => {
       return request(`/admin/teams/${encodeURIComponent(teamId)}`, {
         method: 'DELETE'

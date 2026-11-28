@@ -6,10 +6,10 @@
     "role": "admin",
     "team_id": null,
     "team_name": "Race Control HQ",
-    "hashed_password": "$2b$06$3gDWhJ21dz9jljmu6c0Vye76TQ.B1VLe2.wbOJo11r1KAx4q.znN6",
+    "hashed_password": "$2b$06$W4fDOotrmFrBmdOIx8.Zhea1T/FiyIos11iT1XN0S85xKdU5xJeVi",
     "created_at": "2026-10-13T06:14:35.535492",
-    "active_session": true,
-    "active_session_token": "3b3ebd2e-8f51-4f5c-9de7-e673d6fa1fe9",
+    "active_session": false,
+    "active_session_token": null,
     "last_active": "2026-11-28T09:50:31.388808"
   },
   {
@@ -23,6 +23,8 @@
     "team_name": "a",
     "full_name": "a",
     "institution": "GM University",
-    "created_at": "2026-11-28T11:07:17.692341"
+    "created_at": "2026-11-28T11:07:17.692341",
+    "active_session": false,
+    "active_session_token": null
   }
 ]

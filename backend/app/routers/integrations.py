@@ -4,6 +4,7 @@ import json
 import logging
 from typing import Optional, Dict, Any, List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+import httpx
 from pydantic import BaseModel
 
 from app.database import db_manager
@@ -131,44 +132,88 @@ async def get_all_allocations_for_sheets():
 
 
 import urllib.request
+import os
 import urllib.error
 
-DEFAULT_GOOGLE_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzgKTpFT3mQJo6dUET5a7TdyjQn-5ArE0F5VpJihBJcT0Yi_lt9Zh7NThTOBb68PPpo/exec"
+DEFAULT_GOOGLE_APPS_SCRIPT_URL = os.getenv(
+    "GOOGLE_APPS_SCRIPT_URL",
+    "https://script.google.com/macros/s/AKfycbzgKTpFT3mQJo6dUET5a7TdyjQn-5ArE0F5VpJihBJcT0Yi_lt9Zh7NThTOBb68PPpo/exec"
+)
+
+
+def get_active_script_url(override_url: Optional[str] = None) -> str:
+    if override_url and override_url.strip():
+        return override_url.strip()
+    try:
+        conf_col = db_manager.get_collection("system_settings")
+        doc = conf_col.find_one({"key": "google_script_url"})
+        if doc and doc.get("url"):
+            return doc["url"].strip()
+    except Exception:
+        pass
+    return os.getenv("GOOGLE_APPS_SCRIPT_URL", DEFAULT_GOOGLE_APPS_SCRIPT_URL)
+
+
+@router.get("/google-script/url")
+async def get_google_script_url():
+    """Returns the currently active Google Apps Script URL used for syncs and form backups."""
+    return {"url": get_active_script_url()}
+
+
+@router.post("/google-script/url")
+async def update_google_script_url(payload: Dict[str, str]):
+    """Allows Admin to update the Google Apps Script Web App URL without restarting backend."""
+    new_url = (payload.get("url") or "").strip()
+    if not new_url or not new_url.startswith("https://script.google.com"):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid Google Apps Script URL. Must start with https://script.google.com/macros/s/.../exec"
+        )
+    conf_col = db_manager.get_collection("system_settings")
+    conf_col.update_one(
+        {"key": "google_script_url"},
+        {"$set": {"key": "google_script_url", "url": new_url, "updated_at": datetime.utcnow().isoformat()}},
+        upsert=True
+    )
+    return {"status": "SUCCESS", "message": "Google Apps Script URL updated successfully", "url": new_url}
 
 
 async def push_allocations_to_google_script(script_url: Optional[str] = None) -> Dict[str, Any]:
     """
     Pushes all championship team allocations directly into the Google Sheet via Google Apps Script Web App.
     """
-    target_url = script_url or DEFAULT_GOOGLE_APPS_SCRIPT_URL
+    target_url = get_active_script_url(script_url)
     allocations_data = await get_all_allocations_for_sheets()
 
-    payload = json.dumps({
+    payload = {
         "action": "SYNC_ALLOCATIONS",
         "timestamp": datetime.utcnow().isoformat(),
         "count": allocations_data.get("count", 0),
         "teams": allocations_data.get("teams", [])
-    }).encode("utf-8")
+    }
 
-    def _sync():
-        req = urllib.request.Request(
-            target_url,
-            data=payload,
-            headers={
-                "Content-Type": "application/json",
-                "User-Agent": "CLOUDNEX-2K26-Engine/1.0"
-            }
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=12) as response:
-                body = response.read().decode("utf-8")
-                return {"status": "SUCCESS", "status_code": response.status, "response": body}
-        except urllib.error.HTTPError as e:
-            return {"status": "HTTP_ERROR", "status_code": e.code, "error": str(e)}
-        except Exception as e:
-            return {"status": "FAILED", "error": str(e)}
-
-    return await asyncio.to_thread(_sync)
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
+            resp = await client.post(
+                target_url,
+                json=payload,
+                headers={"User-Agent": "CLOUDNEX-2K26-Engine/1.0"}
+            )
+            raw_text = resp.text
+            try:
+                res_json = resp.json()
+                return {"status": "SUCCESS", "status_code": resp.status_code, "response": res_json}
+            except Exception:
+                if "Script function not found" in raw_text:
+                    return {
+                        "status": "SCRIPT_ERROR",
+                        "status_code": resp.status_code,
+                        "error": "Google Apps Script error: Function doGet/doPost not deployed. Please paste the updated Code.gs and deploy a new version in Apps Script."
+                    }
+                return {"status": "SUCCESS", "status_code": resp.status_code, "response": raw_text[:500]}
+    except Exception as e:
+        logger.error(f"Error pushing allocations to Google Script: {e}")
+        return {"status": "FAILED", "error": str(e)}
 
 
 async def push_problem_statements_to_google_script(script_url: Optional[str] = None) -> Dict[str, Any]:
@@ -176,7 +221,7 @@ async def push_problem_statements_to_google_script(script_url: Optional[str] = N
     Pushes all updated problem statements to Google Apps Script so that whenever an admin updates
     or creates problem statements on the website, they are instantly updated in the Google Form / Apps Script portal.
     """
-    target_url = script_url or DEFAULT_GOOGLE_APPS_SCRIPT_URL
+    target_url = get_active_script_url(script_url)
     problems_col = db_manager.get_collection("problem_statements")
     all_problems = list(problems_col.find())
     
@@ -198,32 +243,35 @@ async def push_problem_statements_to_google_script(script_url: Optional[str] = N
             "updated_at": p_copy.get("updated_at") or datetime.utcnow().isoformat()
         })
 
-    payload = json.dumps({
+    payload = {
         "action": "SYNC_PROBLEM_STATEMENTS",
         "timestamp": datetime.utcnow().isoformat(),
         "count": len(clean_problems),
         "problems": clean_problems
-    }).encode("utf-8")
+    }
 
-    def _sync():
-        req = urllib.request.Request(
-            target_url,
-            data=payload,
-            headers={
-                "Content-Type": "application/json",
-                "User-Agent": "CLOUDNEX-2K26-Engine/1.0"
-            }
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=12) as response:
-                body = response.read().decode("utf-8")
-                return {"status": "SUCCESS", "status_code": response.status, "response": body}
-        except urllib.error.HTTPError as e:
-            return {"status": "HTTP_ERROR", "status_code": e.code, "error": str(e)}
-        except Exception as e:
-            return {"status": "FAILED", "error": str(e)}
-
-    return await asyncio.to_thread(_sync)
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
+            resp = await client.post(
+                target_url,
+                json=payload,
+                headers={"User-Agent": "CLOUDNEX-2K26-Engine/1.0"}
+            )
+            raw_text = resp.text
+            try:
+                res_json = resp.json()
+                return {"status": "SUCCESS", "status_code": resp.status_code, "response": res_json}
+            except Exception:
+                if "Script function not found" in raw_text:
+                    return {
+                        "status": "SCRIPT_ERROR",
+                        "status_code": resp.status_code,
+                        "error": "Google Apps Script error: Function doGet/doPost not deployed. Please paste the updated Code.gs and deploy a new version in Apps Script."
+                    }
+                return {"status": "SUCCESS", "status_code": resp.status_code, "response": raw_text[:500]}
+    except Exception as e:
+        logger.error(f"Error pushing problem statements to Google Script: {e}")
+        return {"status": "FAILED", "error": str(e)}
 
 
 @router.post("/google-script/push-problems")
@@ -258,21 +306,28 @@ async def pull_allocations_from_google_script(script_url: Optional[str] = None) 
     When Cloudnex comes back online after downtime, this guarantees that whatever problem statement
     was assigned in Google Forms is identically restored and displayed on the Cloudnex website.
     """
-    target_url = script_url or DEFAULT_GOOGLE_APPS_SCRIPT_URL
-    
-    def _fetch():
-        req = urllib.request.Request(
-            f"{target_url}?action=GET_ALLOCATIONS",
-            headers={"User-Agent": "CLOUDNEX-2K26-Engine/1.0"}
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=12) as response:
-                return json.loads(response.read().decode("utf-8"))
-        except Exception as e:
-            logger.info(f"Google Apps Script pull status: {e}")
-            return None
+    target_url = get_active_script_url(script_url)
+    fetch_url = f"{target_url}?action=GET_ALLOCATIONS"
 
-    data = await asyncio.to_thread(_fetch)
+    data = None
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
+            resp = await client.get(fetch_url, headers={"User-Agent": "CLOUDNEX-2K26-Engine/1.0"})
+            raw_text = resp.text
+            try:
+                data = resp.json()
+            except Exception:
+                if "Script function not found" in raw_text or "<html" in raw_text.lower():
+                    logger.warning("Google Apps Script returned HTML error or missing doGet")
+                    return {
+                        "status": "SCRIPT_ERROR",
+                        "synced_count": 0,
+                        "message": "Google Apps Script error: Function doGet not found. Please paste Code.gs into Google Apps Script and click Deploy > New deployment."
+                    }
+    except Exception as e:
+        logger.info(f"Google Apps Script pull status: {e}")
+        return {"status": "NETWORK_ERROR", "synced_count": 0, "message": f"Connection failed: {str(e)}"}
+
     if not data or not isinstance(data, dict):
         return {"status": "NO_DATA", "synced_count": 0, "message": "No data returned from Google Script"}
 

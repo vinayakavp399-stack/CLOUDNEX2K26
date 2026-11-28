@@ -5,7 +5,7 @@ import {
   TrendingUp, Activity, Terminal, ArrowUpRight, ShieldAlert, Radio,
   Shuffle, Upload, Download, Layers, BarChart3, Sparkles, Check, X,
   PlusCircle, Database, HelpCircle, RotateCcw, Trophy, XCircle, ArrowLeft,
-  Search, LogOut, Sun, Moon, Trash2, UserPlus, Mail, Building
+  Search, LogOut, Sun, Moon, Trash2, UserPlus, Mail, Building, Settings, Link2
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRaceSocket } from '../context/RaceSocketContext';
@@ -1414,13 +1414,41 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
   };
 
   const [syncingGoogle, setSyncingGoogle] = useState(false);
+  const [showScriptUrlModal, setShowScriptUrlModal] = useState(false);
+  const [customScriptUrl, setCustomScriptUrl] = useState('');
+  const [savingScriptUrl, setSavingScriptUrl] = useState(false);
+
+  const openScriptUrlModal = async () => {
+    try {
+      const res = await api.admin.getGoogleScriptUrl();
+      if (res && res.url) setCustomScriptUrl(res.url);
+    } catch {}
+    setShowScriptUrlModal(true);
+  };
+
+  const handleSaveScriptUrl = async () => {
+    try {
+      setSavingScriptUrl(true);
+      setErrorMsg('');
+      const res = await api.admin.updateGoogleScriptUrl(customScriptUrl);
+      setSuccessMsg(res.message || 'Google Apps Script URL saved successfully!');
+      setShowScriptUrlModal(false);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to save Google Apps Script URL');
+    } finally {
+      setSavingScriptUrl(false);
+    }
+  };
+
   const handleGoogleFormsPull = async () => {
     try {
       setSyncingGoogle(true);
       setErrorMsg('');
       setSuccessMsg('');
       const res = await api.admin.pullGoogleScript();
-      if (res && res.synced_count > 0) {
+      if (res?.status === 'SCRIPT_ERROR' || res?.status === 'FAILED' || res?.status === 'NETWORK_ERROR') {
+        setErrorMsg(res?.message || 'Failed to sync with Google Forms backup');
+      } else if (res && res.synced_count > 0) {
         setSuccessMsg(`Successfully restored and synced ${res.synced_count} team allocations from Google Forms backup!`);
       } else {
         setSuccessMsg(res?.message || 'Checked Google Forms backup. All allocations are in sync.');
@@ -2914,6 +2942,14 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                       </button>
 
                       <button
+                        onClick={openScriptUrlModal}
+                        title="Configure Google Apps Script Web App URL"
+                        className="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 transition-all cursor-pointer"
+                      >
+                        <Settings className="w-4 h-4 text-cyan-400" />
+                      </button>
+
+                      <button
                         onClick={handleDownloadAllocationReport}
                         disabled={downloadingReport}
                         title="Download complete team problem allocation report (PDF)"
@@ -2942,6 +2978,14 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                       >
                         <Database className={`w-4 h-4 text-cyan-400 ${syncingGoogle ? 'animate-spin' : ''}`} />
                         <span>{syncingGoogle ? 'Syncing...' : 'Sync From Google Forms'}</span>
+                      </button>
+
+                      <button
+                        onClick={openScriptUrlModal}
+                        title="Configure Google Apps Script Web App URL"
+                        className="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 transition-all cursor-pointer"
+                      >
+                        <Settings className="w-4 h-4 text-cyan-400" />
                       </button>
 
                       <button
@@ -6212,6 +6256,87 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                     <>
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Delete Team</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL: CONFIGURE GOOGLE APPS SCRIPT URL */}
+        {showScriptUrlModal && (
+          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="racing-card max-w-xl w-full p-6 sm:p-7 rounded-2xl border border-cyan-500/50 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                <div className="flex items-center space-x-3">
+                  <div className="w-10 h-10 rounded-xl bg-cyan-950 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
+                    <Settings className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-race text-lg font-black text-white uppercase tracking-wide">
+                      GOOGLE APPS SCRIPT CONFIGURATION
+                    </h4>
+                    <span className="text-[10px] font-mono-code text-cyan-400 font-bold uppercase tracking-wider block">
+                      Backup Allocation &amp; Form Sync Engine
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowScriptUrlModal(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <label className="text-xs font-mono-code text-slate-300 block font-semibold">
+                  Google Apps Script Web App URL (ends in /exec):
+                </label>
+                <div className="flex items-center space-x-2">
+                  <input
+                    type="url"
+                    value={customScriptUrl}
+                    onChange={(e) => setCustomScriptUrl(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/.../exec"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono-code text-white focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 text-[11px] text-slate-400 font-mono-code space-y-1.5 leading-relaxed">
+                  <p>
+                    <strong className="text-cyan-300">How to update:</strong> If you clicked <em>Deploy &gt; New deployment</em> in Google Apps Script, Google generated a new URL. Paste that URL here and click Save.
+                  </p>
+                  <p>
+                    <strong className="text-emerald-300">Tip:</strong> Ensure your Apps Script project contains <span className="text-amber-300 font-bold">doGet(e)</span> from <code>google_apps_script/Code.gs</code>.
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-3 flex space-x-3 font-race">
+                <button
+                  type="button"
+                  onClick={() => setShowScriptUrlModal(false)}
+                  className="w-1/2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold uppercase tracking-wider cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={savingScriptUrl || !customScriptUrl.trim()}
+                  onClick={handleSaveScriptUrl}
+                  className="w-1/2 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-cyan-950/60 cursor-pointer flex items-center justify-center space-x-1.5"
+                >
+                  {savingScriptUrl ? (
+                    <>
+                      <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-3.5 h-3.5" />
+                      <span>Save &amp; Update URL</span>
                     </>
                   )}
                 </button>

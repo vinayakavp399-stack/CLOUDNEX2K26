@@ -1,0 +1,933 @@
+/**
+ * =========================================================================================
+ * CLOUDNEX 2K26 — GOOGLE APPS SCRIPT BACKUP ALLOCATION & PROBLEM STATEMENT PORTAL
+ * GM UNIVERSITY, DAVANGERE • DEPARTMENT OF CLOUD COMPUTING & BUSINESS SYSTEMS • IGNITRON 2K26
+ * =========================================================================================
+ *
+ * HOW TO DEPLOY:
+ * 1. Open Google Sheet (attached to your Google Form).
+ * 2. Click Extensions > Apps Script.
+ * 3. Delete any existing code and PASTE THIS ENTIRE FILE.
+ * 4. Click the Save icon (Ctrl+S).
+ * 5. Run the function `setupSheets()` once by selecting it from the dropdown and clicking "Run"
+ *    (grant standard permissions when prompted).
+ * 6. Click "Deploy" > "New deployment":
+ *    - Select type: "Web app"
+ *    - Description: "CLOUDNEX 2K26 Allocation Portal v2"
+ *    - Execute as: "Me" (your Google account)
+ *    - Who has access: "Anyone" (crucial for participants & website sync!)
+ * 7. Click "Deploy" and copy the Web App URL (ends with /exec).
+ */
+
+// -----------------------------------------------------------------------------
+// CONFIGURATION
+// -----------------------------------------------------------------------------
+var SHEET_ALLOCATIONS = "Allocations";
+var SHEET_PROBLEMS = "ProblemStatements";
+var BACKEND_URL = "https://cloudnex-backend.onrender.com/api/v1";
+
+// Default problem statements if none synced yet from the website
+var DEFAULT_PROBLEMS = [
+  {
+    problem_id: "PS-01",
+    problem_number: 1,
+    title: "Autonomous Pit Strategy Optimizer with High-Frequency Telemetry Ingestion",
+    tagline: "Real-time stream telemetry processing & dynamic tire degradation inference under variable track conditions",
+    scenario: "During the high-stakes GMU Grand Prix, changing weather conditions and tire wear dictate unpredictable pit windows. Teams must ingest 100Hz telemetry feeds and deploy a fault-tolerant engine to compute optimal lap thresholds for pit entry.",
+    functional_requirements: [
+      "Process live multi-sensor streaming telemetry feeds",
+      "Model dynamic lap delta and tire degradation curve",
+      "Trigger automated pit-window recommendations with under 200ms latency"
+    ],
+    technical_constraints: [
+      "Stateless microservices architecture with fault tolerance",
+      "Sub-200ms inference response time under high ingestion loads"
+    ],
+    deliverables: [
+      "Working microservice implementation or deployable container",
+      "Live dashboard or interactive terminal telemetry display",
+      "Architecture diagram and test bench demonstration"
+    ]
+  },
+  {
+    problem_id: "PS-02",
+    problem_number: 2,
+    title: "Distributed Fault-Tolerant Race Control & Telemetry Gateway",
+    tagline: "High-throughput message queuing, automated safety car trigger engine, and zero-loss telemetry persistence",
+    scenario: "F1 Stewards require an infallible Race Control monitoring infrastructure. In case of telemetry packet dropouts or telemetry broker crashes, the system must recover and maintain safety car state synchronization across all driver terminals.",
+    functional_requirements: [
+      "High-throughput message pipeline with automated failover",
+      "Race condition handling and idempotency guarantees",
+      "Live Steward dashboard with incident flagging and override controls"
+    ],
+    technical_constraints: [
+      "Zero data-loss guarantee during network partition scenarios",
+      "Real-time WebSocket or Server-Sent Events notification bus"
+    ],
+    deliverables: [
+      "Core gateway codebase and failover simulation test script",
+      "Interactive Race Control incident console",
+      "Fault recovery documentation and system architecture overview"
+    ]
+  },
+  {
+    problem_id: "PS-03",
+    problem_number: 3,
+    title: "Real-Time AI Aerodynamic Anomaly & Sensor Drift Detection Engine",
+    tagline: "Unsupervised anomaly detection across chassis pressure taps and aerodynamic telemetry streams",
+    scenario: "Aero sensors on modern single-seaters degrade or miscalibrate due to debris and vibration. Race engineers require an edge or cloud anomaly detector to isolate genuine aero stall from sensor hardware failure.",
+    functional_requirements: [
+      "Detect sensor drift and anomalies across multi-point pressure taps",
+      "Distinguish between aerodynamic stall vs sensor malfunction",
+      "Generate prioritized telemetry alerts for trackside engineering crew"
+    ],
+    technical_constraints: [
+      "Streaming ML inference pipeline with adaptive baseline drift tracking",
+      "Low false-positive rate under turbulence conditions"
+    ],
+    deliverables: [
+      "Trained model / streaming inference pipeline implementation",
+      "Interactive alert dashboard showing real-time sensor anomaly scores",
+      "Performance evaluation report with precision/recall metrics"
+    ]
+  }
+];
+
+// -----------------------------------------------------------------------------
+// GET REQUEST HANDLER (Crucial: Fixes "Script function not found: doGet")
+// -----------------------------------------------------------------------------
+function doGet(e) {
+  var action = (e && e.parameter && e.parameter.action) ? e.parameter.action.toUpperCase() : "";
+  var teamParam = (e && e.parameter && e.parameter.team) ? e.parameter.team.trim() : "";
+
+  // 1. API: Cloudnex website pulling allocations
+  if (action === "GET_ALLOCATIONS") {
+    return handleGetAllocationsJson();
+  }
+
+  // 2. API: Cloudnex website pulling problem statements
+  if (action === "GET_PROBLEMS") {
+    return handleGetProblemsJson();
+  }
+
+  // 3. API: JSON Lookup for a specific team
+  if (action === "LOOKUP") {
+    var lookupResult = lookupTeamProblem(teamParam);
+    return ContentService.createTextOutput(JSON.stringify(lookupResult))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+
+  // 4. Default: User-facing HTML Portal for participants to view their Problem Statement
+  return renderParticipantHtmlPortal(teamParam);
+}
+
+// -----------------------------------------------------------------------------
+// POST REQUEST HANDLER (Handles Syncs from Cloudnex Website)
+// -----------------------------------------------------------------------------
+function doPost(e) {
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      return ContentService.createTextOutput(JSON.stringify({ status: "ERROR", message: "No payload received" }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    var payload = JSON.parse(e.postData.contents);
+    var action = (payload.action || "").toUpperCase();
+
+    // Sync Allocations from Cloudnex Website into Google Sheet
+    if (action === "SYNC_ALLOCATIONS") {
+      var teamsList = payload.teams || [];
+      var updatedCount = saveAllocationsToSheet(teamsList);
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "SUCCESS",
+        action: "SYNC_ALLOCATIONS",
+        count: updatedCount,
+        message: "Successfully synchronized " + updatedCount + " team allocations into Google Sheet."
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // Sync Problem Statements from Cloudnex Website into Google Sheet
+    if (action === "SYNC_PROBLEM_STATEMENTS") {
+      var problemsList = payload.problems || [];
+      var savedCount = saveProblemsToSheet(problemsList);
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "SUCCESS",
+        action: "SYNC_PROBLEM_STATEMENTS",
+        count: savedCount,
+        message: "Successfully synchronized " + savedCount + " problem statements into Google Sheet."
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // Direct lookup API via POST
+    if (action === "LOOKUP") {
+      var team = payload.team || payload.team_id || "";
+      var result = lookupTeamProblem(team);
+      return ContentService.createTextOutput(JSON.stringify(result))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "IGNORED",
+      message: "Unrecognized action: " + action
+    })).setMimeType(ContentService.MimeType.JSON);
+
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "ERROR",
+      message: err.toString()
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// SHEET INITIALIZATION & SETUP
+// -----------------------------------------------------------------------------
+function setupSheets() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  // 1. Setup Allocations Sheet
+  var allocSheet = ss.getSheetByName(SHEET_ALLOCATIONS);
+  if (!allocSheet) {
+    allocSheet = ss.insertSheet(SHEET_ALLOCATIONS);
+  }
+  if (allocSheet.getLastRow() === 0) {
+    allocSheet.appendRow([
+      "Team ID",
+      "Team Name",
+      "Leader Name",
+      "Leader Email",
+      "Problem ID",
+      "Problem Title",
+      "Allocated At",
+      "Sync Status"
+    ]);
+    allocSheet.getRange("A1:H1").setFontWeight("bold").setBackground("#8B0000").setFontColor("#FFFFFF");
+    allocSheet.setFrozenRows(1);
+  }
+
+  // 2. Setup Problem Statements Sheet
+  var probSheet = ss.getSheetByName(SHEET_PROBLEMS);
+  if (!probSheet) {
+    probSheet = ss.insertSheet(SHEET_PROBLEMS);
+  }
+  if (probSheet.getLastRow() === 0) {
+    probSheet.appendRow([
+      "Problem ID",
+      "Problem Number",
+      "Title",
+      "Tagline",
+      "Scenario",
+      "Description",
+      "Functional Requirements",
+      "Technical Constraints",
+      "Deliverables",
+      "Updated At"
+    ]);
+    probSheet.getRange("A1:J1").setFontWeight("bold").setBackground("#1E293B").setFontColor("#FFFFFF");
+    probSheet.setFrozenRows(1);
+
+    // Populate with default problems
+    saveProblemsToSheet(DEFAULT_PROBLEMS);
+  }
+
+  Logger.log("CLOUDNEX Sheets initialized successfully!");
+}
+
+// -----------------------------------------------------------------------------
+// DATA HELPERS: PROBLEM STATEMENTS
+// -----------------------------------------------------------------------------
+function getProblemsFromSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_PROBLEMS);
+  if (!sheet || sheet.getLastRow() <= 1) {
+    return DEFAULT_PROBLEMS;
+  }
+
+  var data = sheet.getDataRange().getValues();
+  var problems = [];
+  for (var i = 1; i < data.length; i++) {
+    var row = data[i];
+    var pid = String(row[0] || "").trim();
+    if (!pid) continue;
+
+    var funcReqs = [];
+    try {
+      funcReqs = typeof row[6] === "string" && row[6].indexOf("[") === 0 ? JSON.parse(row[6]) : String(row[6] || "").split("\n").filter(Boolean);
+    } catch (e) {
+      funcReqs = [String(row[6] || "")];
+    }
+
+    var constraints = [];
+    try {
+      constraints = typeof row[7] === "string" && row[7].indexOf("[") === 0 ? JSON.parse(row[7]) : String(row[7] || "").split("\n").filter(Boolean);
+    } catch (e) {
+      constraints = [String(row[7] || "")];
+    }
+
+    var deliverables = [];
+    try {
+      deliverables = typeof row[8] === "string" && row[8].indexOf("[") === 0 ? JSON.parse(row[8]) : String(row[8] || "").split("\n").filter(Boolean);
+    } catch (e) {
+      deliverables = [String(row[8] || "")];
+    }
+
+    problems.push({
+      problem_id: pid,
+      problem_number: Number(row[1]) || (i),
+      title: String(row[2] || ""),
+      tagline: String(row[3] || ""),
+      scenario: String(row[4] || ""),
+      description: String(row[5] || ""),
+      functional_requirements: funcReqs,
+      technical_constraints: constraints,
+      deliverables: deliverables,
+      updated_at: String(row[9] || "")
+    });
+  }
+
+  return problems.length > 0 ? problems : DEFAULT_PROBLEMS;
+}
+
+function saveProblemsToSheet(problemsList) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_PROBLEMS);
+  if (!sheet) {
+    setupSheets();
+    sheet = ss.getSheetByName(SHEET_PROBLEMS);
+  }
+
+  // Clear existing problem rows except header
+  if (sheet.getLastRow() > 1) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).clearContent();
+  }
+
+  var rows = [];
+  var now = new Date().toISOString();
+
+  for (var i = 0; i < problemsList.length; i++) {
+    var p = problemsList[i];
+    rows.push([
+      p.problem_id || ("PS-" + ("0" + (p.problem_number || (i + 1))).slice(-2)),
+      p.problem_number || (i + 1),
+      p.title || "",
+      p.tagline || "",
+      p.scenario || "",
+      p.description || "",
+      JSON.stringify(p.functional_requirements || []),
+      JSON.stringify(p.technical_constraints || []),
+      JSON.stringify(p.deliverables || []),
+      p.updated_at || now
+    ]);
+  }
+
+  if (rows.length > 0) {
+    sheet.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
+  }
+
+  return rows.length;
+}
+
+// -----------------------------------------------------------------------------
+// DATA HELPERS: ALLOCATIONS
+// -----------------------------------------------------------------------------
+function getAllocationsFromSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_ALLOCATIONS);
+  if (!sheet || sheet.getLastRow() <= 1) {
+    return [];
+  }
+
+  var data = sheet.getDataRange().getValues();
+  var allocations = [];
+  for (var i = 1; i < data.length; i++) {
+    var row = data[i];
+    var tid = String(row[0] || "").trim();
+    if (!tid) continue;
+
+    allocations.push({
+      team_id: tid,
+      team_name: String(row[1] || ""),
+      leader_name: String(row[2] || ""),
+      leader_email: String(row[3] || ""),
+      assigned_problem_id: String(row[4] || ""),
+      assigned_problem_title: String(row[5] || ""),
+      allocated_at: String(row[6] || ""),
+      sync_status: String(row[7] || "SYNCED")
+    });
+  }
+  return allocations;
+}
+
+function saveAllocationsToSheet(teamsList) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_ALLOCATIONS);
+  if (!sheet) {
+    setupSheets();
+    sheet = ss.getSheetByName(SHEET_ALLOCATIONS);
+  }
+
+  var existing = getAllocationsFromSheet();
+  var teamMap = {};
+  for (var i = 0; i < existing.length; i++) {
+    teamMap[existing[i].team_id.toLowerCase()] = existing[i];
+  }
+
+  for (var j = 0; j < teamsList.length; j++) {
+    var t = teamsList[j];
+    var tid = String(t.team_id || "").trim();
+    if (!tid) continue;
+
+    teamMap[tid.toLowerCase()] = {
+      team_id: tid,
+      team_name: t.team_name || (teamMap[tid.toLowerCase()] ? teamMap[tid.toLowerCase()].team_name : ""),
+      leader_name: t.leader_name || (teamMap[tid.toLowerCase()] ? teamMap[tid.toLowerCase()].leader_name : ""),
+      leader_email: t.email || t.leader_email || (teamMap[tid.toLowerCase()] ? teamMap[tid.toLowerCase()].leader_email : ""),
+      assigned_problem_id: t.assigned_problem_id || t.problem_id || (teamMap[tid.toLowerCase()] ? teamMap[tid.toLowerCase()].assigned_problem_id : ""),
+      assigned_problem_title: t.assigned_problem_title || t.problem_title || (teamMap[tid.toLowerCase()] ? teamMap[tid.toLowerCase()].assigned_problem_title : ""),
+      allocated_at: t.allocated_at || new Date().toISOString(),
+      sync_status: "SYNCED_CLOUDNEX"
+    };
+  }
+
+  // Clear existing allocation rows except header
+  if (sheet.getLastRow() > 1) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).clearContent();
+  }
+
+  var sortedKeys = Object.keys(teamMap).sort();
+  var rows = [];
+  for (var k = 0; k < sortedKeys.length; k++) {
+    var item = teamMap[sortedKeys[k]];
+    rows.push([
+      item.team_id,
+      item.team_name,
+      item.leader_name,
+      item.leader_email,
+      item.assigned_problem_id,
+      item.assigned_problem_title,
+      item.allocated_at,
+      item.sync_status
+    ]);
+  }
+
+  if (rows.length > 0) {
+    sheet.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
+  }
+
+  return rows.length;
+}
+
+// -----------------------------------------------------------------------------
+// TEAM PROBLEM LOOKUP (Matches Website & Backup Allocations)
+// -----------------------------------------------------------------------------
+function lookupTeamProblem(teamQuery) {
+  if (!teamQuery) {
+    return { status: "ERROR", message: "Please enter your Team ID." };
+  }
+
+  var clean = teamQuery.trim().toLowerCase();
+  var allocations = getAllocationsFromSheet();
+  var matchedTeam = null;
+
+  for (var i = 0; i < allocations.length; i++) {
+    var a = allocations[i];
+    if (
+      a.team_id.toLowerCase() === clean ||
+      a.team_name.toLowerCase() === clean ||
+      a.leader_name.toLowerCase() === clean ||
+      (a.leader_email && a.leader_email.toLowerCase() === clean)
+    ) {
+      matchedTeam = a;
+      break;
+    }
+  }
+
+  var problems = getProblemsFromSheet();
+
+  // If team is not found in allocations sheet, check if Google Form responses sheet has it
+  if (!matchedTeam) {
+    matchedTeam = autoAllocateFromFormResponses(clean, problems);
+  }
+
+  if (!matchedTeam) {
+    return {
+      status: "NOT_FOUND",
+      query: teamQuery,
+      message: "Team '" + teamQuery + "' not found in registered allocations. Please verify your Team ID or check with Race Control."
+    };
+  }
+
+  var assignedPid = matchedTeam.assigned_problem_id;
+  var matchedProblem = null;
+
+  if (assignedPid) {
+    for (var p = 0; p < problems.length; p++) {
+      if (problems[p].problem_id.toLowerCase() === assignedPid.toLowerCase()) {
+        matchedProblem = problems[p];
+        break;
+      }
+    }
+  }
+
+  // Fallback to first problem if unassigned
+  if (!matchedProblem && problems.length > 0) {
+    matchedProblem = problems[0];
+  }
+
+  return {
+    status: "ALLOCATED",
+    team_id: matchedTeam.team_id,
+    team_name: matchedTeam.team_name,
+    leader_name: matchedTeam.leader_name,
+    problem_id: matchedProblem ? matchedProblem.problem_id : assignedPid,
+    problem_number: matchedProblem ? matchedProblem.problem_number : 1,
+    problem_title: matchedProblem ? matchedProblem.title : matchedTeam.assigned_problem_title,
+    tagline: matchedProblem ? matchedProblem.tagline : "",
+    scenario: matchedProblem ? matchedProblem.scenario : "",
+    description: matchedProblem ? matchedProblem.description : "",
+    functional_requirements: matchedProblem ? matchedProblem.functional_requirements : [],
+    technical_constraints: matchedProblem ? matchedProblem.technical_constraints : [],
+    deliverables: matchedProblem ? matchedProblem.deliverables : []
+  };
+}
+
+function autoAllocateFromFormResponses(teamQuery, problems) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheets = ss.getSheets();
+  var formSheet = null;
+
+  for (var i = 0; i < sheets.length; i++) {
+    var name = sheets[i].getName().toLowerCase();
+    if (name.indexOf("form") !== -1 || name.indexOf("response") !== -1) {
+      formSheet = sheets[i];
+      break;
+    }
+  }
+
+  if (!formSheet || formSheet.getLastRow() <= 1) return null;
+
+  var data = formSheet.getDataRange().getValues();
+  for (var r = 1; r < data.length; r++) {
+    var row = data[r];
+    var rowStr = row.join(" ").toLowerCase();
+    if (rowStr.indexOf(teamQuery) !== -1) {
+      // Found in form response: allocate problem deterministically based on team number
+      var nums = teamQuery.match(/\d+/);
+      var teamNum = nums ? parseInt(nums[0], 10) : (r % problems.length + 1);
+      var probIndex = (teamNum - 1) % problems.length;
+      var assignedProb = problems[probIndex] || problems[0];
+
+      var newRecord = {
+        team_id: teamQuery.toUpperCase(),
+        team_name: String(row[2] || "Team " + teamQuery.toUpperCase()),
+        leader_name: String(row[1] || "Participant"),
+        leader_email: String(row[3] || ""),
+        assigned_problem_id: assignedProb.problem_id,
+        assigned_problem_title: assignedProb.title,
+        allocated_at: new Date().toISOString(),
+        sync_status: "FORM_BACKUP_ALLOCATED"
+      };
+
+      // Save to allocations sheet
+      saveAllocationsToSheet([newRecord]);
+      return newRecord;
+    }
+  }
+  return null;
+}
+
+// -----------------------------------------------------------------------------
+// JSON RESPONDERS FOR CLOUDNEX WEBSITE
+// -----------------------------------------------------------------------------
+function handleGetAllocationsJson() {
+  var allocations = getAllocationsFromSheet();
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "SUCCESS",
+    count: allocations.length,
+    allocations: allocations,
+    teams: allocations,
+    synced_at: new Date().toISOString()
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleGetProblemsJson() {
+  var problems = getProblemsFromSheet();
+  return ContentService.createTextOutput(JSON.stringify({
+    status: "SUCCESS",
+    count: problems.length,
+    problems: problems,
+    synced_at: new Date().toISOString()
+  })).setMimeType(ContentService.MimeType.JSON);
+}
+
+// -----------------------------------------------------------------------------
+// HTML PORTAL RENDERER (Clean, Mobile-Friendly UI for Participants)
+// -----------------------------------------------------------------------------
+function renderParticipantHtmlPortal(initialTeam) {
+  var safeInitial = initialTeam ? initialTeam.replace(/"/g, '&quot;') : "";
+  
+  var html = '<!DOCTYPE html>\n' +
+    '<html>\n' +
+    '<head>\n' +
+    '  <base target="_top">\n' +
+    '  <meta charset="utf-8">\n' +
+    '  <meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+    '  <title>CLOUDNEX 2K26 — Official Problem Statement Portal</title>\n' +
+    '  <link rel="preconnect" href="https://fonts.googleapis.com">\n' +
+    '  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">\n' +
+    '  <style>\n' +
+    '    :root {\n' +
+    '      --f1-red: #E10600;\n' +
+    '      --f1-red-dark: #8B0000;\n' +
+    '      --bg-dark: #0a0c10;\n' +
+    '      --card-bg: #11151c;\n' +
+    '      --border: #232a36;\n' +
+    '      --text-main: #f1f5f9;\n' +
+    '      --text-muted: #94a3b8;\n' +
+    '      --accent-cyan: #38bdf8;\n' +
+    '      --accent-green: #10b981;\n' +
+    '    }\n' +
+    '    * { box-sizing: border-box; margin: 0; padding: 0; }\n' +
+    '    body {\n' +
+    '      background-color: var(--bg-dark);\n' +
+    '      color: var(--text-main);\n' +
+    '      font-family: "Inter", sans-serif;\n' +
+    '      min-height: 100vh;\n' +
+    '      padding: 24px 16px;\n' +
+    '      display: flex;\n' +
+    '      flex-direction: column;\n' +
+    '      align-items: center;\n' +
+    '    }\n' +
+    '    .container { width: 100%; max-width: 860px; margin: 0 auto; }\n' +
+    '    .header-card {\n' +
+    '      background: linear-gradient(135deg, #161c26 0%, #0d1117 100%);\n' +
+    '      border: 1px solid var(--border);\n' +
+    '      border-top: 4px solid var(--f1-red);\n' +
+    '      border-radius: 16px;\n' +
+    '      padding: 28px 24px;\n' +
+    '      text-align: center;\n' +
+    '      margin-bottom: 24px;\n' +
+    '      box-shadow: 0 10px 30px rgba(0,0,0,0.5);\n' +
+    '    }\n' +
+    '    .brand {\n' +
+    '      font-family: "Orbitron", sans-serif;\n' +
+    '      font-size: 24px;\n' +
+    '      font-weight: 900;\n' +
+    '      letter-spacing: 2px;\n' +
+    '      color: #fff;\n' +
+    '      margin-bottom: 6px;\n' +
+    '    }\n' +
+    '    .brand span { color: var(--f1-red); }\n' +
+    '    .sub-brand {\n' +
+    '      font-size: 11px;\n' +
+    '      text-transform: uppercase;\n' +
+    '      letter-spacing: 1.5px;\n' +
+    '      color: var(--text-muted);\n' +
+    '      font-weight: 600;\n' +
+    '    }\n' +
+    '    .badge {\n' +
+    '      display: inline-block;\n' +
+    '      background: rgba(225, 6, 0, 0.15);\n' +
+    '      color: #ff6b6b;\n' +
+    '      border: 1px solid rgba(225, 6, 0, 0.3);\n' +
+    '      padding: 4px 12px;\n' +
+    '      border-radius: 999px;\n' +
+    '      font-size: 10px;\n' +
+    '      font-weight: 700;\n' +
+    '      text-transform: uppercase;\n' +
+    '      letter-spacing: 1px;\n' +
+    '      margin-top: 14px;\n' +
+    '    }\n' +
+    '    .search-card {\n' +
+    '      background: var(--card-bg);\n' +
+    '      border: 1px solid var(--border);\n' +
+    '      border-radius: 16px;\n' +
+    '      padding: 24px;\n' +
+    '      margin-bottom: 24px;\n' +
+    '      box-shadow: 0 4px 20px rgba(0,0,0,0.3);\n' +
+    '    }\n' +
+    '    .search-label {\n' +
+    '      font-size: 12px;\n' +
+    '      font-weight: 700;\n' +
+    '      text-transform: uppercase;\n' +
+    '      letter-spacing: 1px;\n' +
+    '      color: var(--text-muted);\n' +
+    '      margin-bottom: 10px;\n' +
+    '      display: block;\n' +
+    '    }\n' +
+    '    .search-row {\n' +
+    '      display: flex;\n' +
+    '      gap: 12px;\n' +
+    '    }\n' +
+    '    .search-input {\n' +
+    '      flex: 1;\n' +
+    '      background: #080b0f;\n' +
+    '      border: 1px solid #2d3748;\n' +
+    '      color: #fff;\n' +
+    '      padding: 14px 18px;\n' +
+    '      border-radius: 12px;\n' +
+    '      font-size: 15px;\n' +
+    '      font-family: "JetBrains Mono", monospace;\n' +
+    '      text-transform: uppercase;\n' +
+    '      outline: none;\n' +
+    '      transition: all 0.2s;\n' +
+    '    }\n' +
+    '    .search-input:focus {\n' +
+    '      border-color: var(--f1-red);\n' +
+    '      box-shadow: 0 0 0 3px rgba(225,6,0,0.2);\n' +
+    '    }\n' +
+    '    .search-btn {\n' +
+    '      background: linear-gradient(135deg, #E10600 0%, #B30000 100%);\n' +
+    '      color: #fff;\n' +
+    '      border: none;\n' +
+    '      padding: 14px 24px;\n' +
+    '      border-radius: 12px;\n' +
+    '      font-size: 13px;\n' +
+    '      font-weight: 700;\n' +
+    '      font-family: "Orbitron", sans-serif;\n' +
+    '      letter-spacing: 1px;\n' +
+    '      cursor: pointer;\n' +
+    '      transition: all 0.2s;\n' +
+    '      white-space: nowrap;\n' +
+    '    }\n' +
+    '    .search-btn:hover { background: #ff1e19; transform: translateY(-1px); }\n' +
+    '    .result-card {\n' +
+    '      display: none;\n' +
+    '      background: var(--card-bg);\n' +
+    '      border: 1px solid var(--border);\n' +
+    '      border-radius: 16px;\n' +
+    '      overflow: hidden;\n' +
+    '      margin-bottom: 24px;\n' +
+    '      box-shadow: 0 10px 30px rgba(0,0,0,0.5);\n' +
+    '    }\n' +
+    '    .result-header {\n' +
+    '      background: linear-gradient(90deg, #1e2634 0%, #161c26 100%);\n' +
+    '      padding: 18px 24px;\n' +
+    '      border-bottom: 1px solid var(--border);\n' +
+    '      display: flex;\n' +
+    '      justify-content: space-between;\n' +
+    '      align-items: center;\n' +
+    '      flex-wrap: wrap;\n' +
+    '      gap: 12px;\n' +
+    '    }\n' +
+    '    .team-badge {\n' +
+    '      font-family: "Orbitron", sans-serif;\n' +
+    '      font-weight: 900;\n' +
+    '      color: #fff;\n' +
+    '      font-size: 16px;\n' +
+    '    }\n' +
+    '    .team-badge span { color: var(--accent-cyan); }\n' +
+    '    .status-badge {\n' +
+    '      background: rgba(16, 185, 129, 0.15);\n' +
+    '      border: 1px solid rgba(16, 185, 129, 0.4);\n' +
+    '      color: #34d399;\n' +
+    '      font-size: 11px;\n' +
+    '      font-weight: 700;\n' +
+    '      padding: 4px 10px;\n' +
+    '      border-radius: 999px;\n' +
+    '      text-transform: uppercase;\n' +
+    '      letter-spacing: 0.5px;\n' +
+    '    }\n' +
+    '    .result-body { padding: 24px; }\n' +
+    '    .ps-id-badge {\n' +
+    '      display: inline-block;\n' +
+    '      background: var(--f1-red);\n' +
+    '      color: #fff;\n' +
+    '      font-family: "Orbitron", sans-serif;\n' +
+    '      font-weight: 900;\n' +
+    '      font-size: 12px;\n' +
+    '      letter-spacing: 1px;\n' +
+    '      padding: 4px 12px;\n' +
+    '      border-radius: 6px;\n' +
+    '      margin-bottom: 12px;\n' +
+    '    }\n' +
+    '    .ps-title {\n' +
+    '      font-size: 20px;\n' +
+    '      font-weight: 700;\n' +
+    '      color: #fff;\n' +
+    '      line-height: 1.4;\n' +
+    '      margin-bottom: 8px;\n' +
+    '    }\n' +
+    '    .ps-tagline {\n' +
+    '      color: var(--accent-cyan);\n' +
+    '      font-size: 13px;\n' +
+    '      font-weight: 500;\n' +
+    '      margin-bottom: 20px;\n' +
+    '    }\n' +
+    '    .section-title {\n' +
+    '      font-size: 12px;\n' +
+    '      font-weight: 700;\n' +
+    '      text-transform: uppercase;\n' +
+    '      letter-spacing: 1px;\n' +
+    '      color: var(--text-muted);\n' +
+    '      margin-top: 20px;\n' +
+    '      margin-bottom: 10px;\n' +
+    '      display: flex;\n' +
+    '      align-items: center;\n' +
+    '      gap: 8px;\n' +
+    '    }\n' +
+    '    .section-title::before {\n' +
+    '      content: "";\n' +
+    '      display: inline-block;\n' +
+    '      width: 4px;\n' +
+    '      height: 14px;\n' +
+    '      background: var(--f1-red);\n' +
+    '      border-radius: 2px;\n' +
+    '    }\n' +
+    '    .ps-scenario {\n' +
+    '      background: #080b0f;\n' +
+    '      border: 1px solid #1e2634;\n' +
+    '      border-radius: 10px;\n' +
+    '      padding: 16px;\n' +
+    '      font-size: 13.5px;\n' +
+    '      line-height: 1.6;\n' +
+    '      color: #cbd5e1;\n' +
+    '    }\n' +
+    '    .ps-list {\n' +
+    '      list-style-type: none;\n' +
+    '      display: flex;\n' +
+    '      flex-direction: column;\n' +
+    '      gap: 8px;\n' +
+    '    }\n' +
+    '    .ps-list li {\n' +
+    '      background: #0d1117;\n' +
+    '      border-left: 3px solid var(--accent-cyan);\n' +
+    '      padding: 10px 14px;\n' +
+    '      border-radius: 0 8px 8px 0;\n' +
+    '      font-size: 13px;\n' +
+    '      color: #e2e8f0;\n' +
+    '    }\n' +
+    '    .error-card {\n' +
+    '      display: none;\n' +
+    '      background: rgba(225, 6, 0, 0.1);\n' +
+    '      border: 1px solid rgba(225, 6, 0, 0.3);\n' +
+    '      border-radius: 12px;\n' +
+    '      padding: 18px 20px;\n' +
+    '      color: #fca5a5;\n' +
+    '      font-size: 13.5px;\n' +
+    '      margin-bottom: 24px;\n' +
+    '      text-align: center;\n' +
+    '    }\n' +
+    '    .footer-text {\n' +
+    '      text-align: center;\n' +
+    '      font-size: 11px;\n' +
+    '      color: #64748b;\n' +
+    '      line-height: 1.6;\n' +
+    '    }\n' +
+    '    @media(max-width: 600px) {\n' +
+    '      .search-row { flex-direction: column; }\n' +
+    '      .search-btn { width: 100%; }\n' +
+    '    }\n' +
+    '  </style>\n' +
+    '</head>\n' +
+    '<body>\n' +
+    '  <div class="container">\n' +
+    '    <div class="header-card">\n' +
+    '      <div class="brand">CLOUDNEX <span>2K26</span></div>\n' +
+    '      <div class="sub-brand">GM UNIVERSITY, DAVANGERE &bull; DEPT. OF CLOUD COMPUTING &amp; BUSINESS SYSTEMS</div>\n' +
+    '      <div class="badge">Official Problem Statement Allocation Portal</div>\n' +
+    '    </div>\n' +
+    '\n' +
+    '    <div class="search-card">\n' +
+    '      <label class="search-label" for="teamInput">Enter Your Registered Team ID</label>\n' +
+    '      <div class="search-row">\n' +
+    '        <input type="text" id="teamInput" class="search-input" placeholder="e.g. T-01, T-02, T-15" value="' + safeInitial + '" autofocus />\n' +
+    '        <button id="searchBtn" class="search-btn" onclick="fetchTeamProblem()">Reveal Problem Statement</button>\n' +
+    '      </div>\n' +
+    '    </div>\n' +
+    '\n' +
+    '    <div id="errorCard" class="error-card"></div>\n' +
+    '\n' +
+    '    <div id="resultCard" class="result-card">\n' +
+    '      <div class="result-header">\n' +
+    '        <div class="team-badge" id="teamBadge">TEAM <span id="teamIdDisplay"></span></div>\n' +
+    '        <div class="status-badge">Allocated &amp; Verified</div>\n' +
+    '      </div>\n' +
+    '      <div class="result-body">\n' +
+    '        <div class="ps-id-badge" id="psIdBadge">PS-01</div>\n' +
+    '        <div class="ps-title" id="psTitle"></div>\n' +
+    '        <div class="ps-tagline" id="psTagline"></div>\n' +
+    '\n' +
+    '        <div class="section-title">Championship Scenario</div>\n' +
+    '        <div class="ps-scenario" id="psScenario"></div>\n' +
+    '\n' +
+    '        <div class="section-title">Core Functional Deliverables</div>\n' +
+    '        <ul class="ps-list" id="psDeliverables"></ul>\n' +
+    '      </div>\n' +
+    '    </div>\n' +
+    '\n' +
+    '    <div class="footer-text">\n' +
+    '      Ignitron 2K26 &bull; Cloudnex Autonomous Pit Strategy Hackathon &bull; Race Control\n' +
+    '    </div>\n' +
+    '  </div>\n' +
+    '\n' +
+    '  <script>\n' +
+    '    function fetchTeamProblem() {\n' +
+    '      var team = document.getElementById("teamInput").value.trim();\n' +
+    '      var errorCard = document.getElementById("errorCard");\n' +
+    '      var resultCard = document.getElementById("resultCard");\n' +
+    '      var btn = document.getElementById("searchBtn");\n' +
+    '\n' +
+    '      if (!team) {\n' +
+    '        errorCard.innerText = "Please enter your Team ID (e.g. T-01).";\n' +
+    '        errorCard.style.display = "block";\n' +
+    '        resultCard.style.display = "none";\n' +
+    '        return;\n' +
+    '      }\n' +
+    '\n' +
+    '      btn.innerText = "Searching...";\n' +
+    '      btn.disabled = true;\n' +
+    '      errorCard.style.display = "none";\n' +
+    '\n' +
+    '      google.script.run\n' +
+    '        .withSuccessHandler(function(data) {\n' +
+    '          btn.innerText = "Reveal Problem Statement";\n' +
+    '          btn.disabled = false;\n' +
+    '          if (!data || data.status === "ERROR" || data.status === "NOT_FOUND") {\n' +
+    '            errorCard.innerText = (data && data.message) ? data.message : "Team not found. Please verify your Team ID.";\n' +
+    '            errorCard.style.display = "block";\n' +
+    '            resultCard.style.display = "none";\n' +
+    '            return;\n' +
+    '          }\n' +
+    '\n' +
+    '          document.getElementById("teamIdDisplay").innerText = (data.team_id || team).toUpperCase();\n' +
+    '          document.getElementById("psIdBadge").innerText = data.problem_id || "PS-01";\n' +
+    '          document.getElementById("psTitle").innerText = data.problem_title || "Assigned Problem";\n' +
+    '          document.getElementById("psTagline").innerText = data.tagline || "";\n' +
+    '          document.getElementById("psScenario").innerText = data.scenario || data.description || "Refer to Race Control briefing.";\n' +
+    '\n' +
+    '          var list = document.getElementById("psDeliverables");\n' +
+    '          list.innerHTML = "";\n' +
+    '          var items = data.deliverables && data.deliverables.length ? data.deliverables : (data.functional_requirements || []);\n' +
+    '          if (items.length === 0) items = ["1. Working Prototype / API", "2. Live Technical Demo", "3. Architecture Overview"];\n' +
+    '          for (var i = 0; i < items.length; i++) {\n' +
+    '            var li = document.createElement("li");\n' +
+    '            li.innerText = items[i];\n' +
+    '            list.appendChild(li);\n' +
+    '          }\n' +
+    '\n' +
+    '          errorCard.style.display = "none";\n' +
+    '          resultCard.style.display = "block";\n' +
+    '        })\n' +
+    '        .withFailureHandler(function(err) {\n' +
+    '          btn.innerText = "Reveal Problem Statement";\n' +
+    '          btn.disabled = false;\n' +
+    '          errorCard.innerText = "Lookup error: " + (err.message || err.toString());\n' +
+    '          errorCard.style.display = "block";\n' +
+    '          resultCard.style.display = "none";\n' +
+    '        })\n' +
+    '        .lookupTeamProblem(team);\n' +
+    '    }\n' +
+    '\n' +
+    '    window.onload = function() {\n' +
+    '      var initial = document.getElementById("teamInput").value.trim();\n' +
+    '      if (initial) fetchTeamProblem();\n' +
+    '    };\n' +
+    '  </script>\n' +
+    '</body>\n' +
+    '</html>';
+
+  return HtmlService.createHtmlOutput(html)
+    .setTitle("CLOUDNEX 2K26 — Problem Statement Portal")
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
