@@ -42,7 +42,7 @@ body {
 /* Carbon Fiber Mesh Background — now with blue glow */
 .bg-carbon-pattern {
   background-color: #080a0f;
-  background-image: 
+  background-image:
     radial-gradient(circle at 50% 0%, rgba(0, 180, 216, 0.10) 0%, transparent 60%),
     radial-gradient(circle at 100% 100%, rgba(99, 102, 241, 0.07) 0%, transparent 50%),
     radial-gradient(circle at 0% 80%, rgba(225, 6, 0, 0.06) 0%, transparent 40%),
@@ -110,29 +110,48 @@ body {
 
 /* Subtle grid stripe */
 .checkered-stripe {
-  background: repeating-linear-gradient(
-    45deg,
-    rgba(0, 180, 216, 0.15),
-    rgba(0, 180, 216, 0.15) 6px,
-    transparent 6px,
-    transparent 12px
-  );
+  background: repeating-linear-gradient(45deg,
+      rgba(0, 180, 216, 0.15),
+      rgba(0, 180, 216, 0.15) 6px,
+      transparent 6px,
+      transparent 12px);
 }
 
 /* Glow animations */
 @keyframes pulseGlow {
-  0%, 100% { opacity: 0.6; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.04); }
+
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
 }
 
 @keyframes float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-8px); }
+
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-8px);
+  }
 }
 
 @keyframes shimmer {
-  0% { background-position: -200% center; }
-  100% { background-position: 200% center; }
+  0% {
+    background-position: -200% center;
+  }
+
+  100% {
+    background-position: 200% center;
+  }
 }
 
 .pulse-glow {
@@ -148,24 +167,31 @@ body {
   width: 8px;
   height: 8px;
 }
+
 ::-webkit-scrollbar-track {
   background: #0a0c12;
 }
+
 ::-webkit-scrollbar-thumb {
   background: #1e2a3a;
   border-radius: 4px;
 }
+
 ::-webkit-scrollbar-thumb:hover {
   background: #00b4d8;
 }
 
 /* Hide scrollbar while preserving scroll functionality */
 .no-scrollbar {
-  -ms-overflow-style: none !important; /* IE and Edge */
-  scrollbar-width: none !important; /* Firefox */
+  -ms-overflow-style: none !important;
+  /* IE and Edge */
+  scrollbar-width: none !important;
+  /* Firefox */
 }
+
 .no-scrollbar::-webkit-scrollbar {
-  display: none !important; /* Chrome, Safari and Opera */
+  display: none !important;
+  /* Chrome, Safari and Opera */
   width: 0 !important;
   height: 0 !important;
   background: transparent !important;
@@ -173,45 +199,106 @@ body {
 
 /* ── CloudNex 3D Logo Animations ── */
 @keyframes gyroX {
-  0%   { transform: rotateX(68deg) rotateZ(0deg); }
-  100% { transform: rotateX(68deg) rotateZ(360deg); }
-}
-@keyframes gyroY {
-  0%   { transform: rotateY(68deg) rotateZ(0deg); }
-  100% { transform: rotateY(68deg) rotateZ(-360deg); }
-}
-@keyframes cloudFloat {
-  0%,100% { transform: translateY(0px); }
-  33%  { transform: translateY(-10px) rotate(0.4deg); }
-  66%  { transform: translateY(-5px) rotate(-0.3deg); }
-}
-@keyframes orbitSpin {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-@keyframes glowPulseCloud {
-  0%,100% { opacity: 0.5; filter: drop-shadow(0 0 12px rgba(0,245,255,0.35)); }
-  50%     { opacity: 1;   filter: drop-shadow(0 0 32px rgba(0,245,255,0.75)); }
-}
-@keyframes scanLine {
-  0%   { transform: translateY(-100%); }
-  100% { transform: translateY(100vh); }
-}
-@keyframes particleDrift {
-  0%   { transform: translateY(0) translateX(0) scale(1); opacity: 0.6; }
-  50%  { transform: translateY(-30px) translateX(12px) scale(1.2); opacity: 1; }
-  100% { transform: translateY(-60px) translateX(-8px) scale(0.8); opacity: 0; }
+  0% {
+    transform: rotateX(68deg) rotateZ(0deg);
+  }
+
+  100% {
+    transform: rotateX(68deg) rotateZ(360deg);
+  }
 }
 
-.anim-cloud-float  { animation: cloudFloat 7s ease-in-out infinite; }
-.anim-glow-cloud   { animation: glowPulseCloud 3s ease-in-out infinite; }
+@keyframes gyroY {
+  0% {
+    transform: rotateY(68deg) rotateZ(0deg);
+  }
+
+  100% {
+    transform: rotateY(68deg) rotateZ(-360deg);
+  }
+}
+
+@keyframes cloudFloat {
+
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+
+  33% {
+    transform: translateY(-10px) rotate(0.4deg);
+  }
+
+  66% {
+    transform: translateY(-5px) rotate(-0.3deg);
+  }
+}
+
+@keyframes orbitSpin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes glowPulseCloud {
+
+  0%,
+  100% {
+    opacity: 0.5;
+    filter: drop-shadow(0 0 12px rgba(0, 245, 255, 0.35));
+  }
+
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 32px rgba(0, 245, 255, 0.75));
+  }
+}
+
+@keyframes scanLine {
+  0% {
+    transform: translateY(-100%);
+  }
+
+  100% {
+    transform: translateY(100vh);
+  }
+}
+
+@keyframes particleDrift {
+  0% {
+    transform: translateY(0) translateX(0) scale(1);
+    opacity: 0.6;
+  }
+
+  50% {
+    transform: translateY(-30px) translateX(12px) scale(1.2);
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateY(-60px) translateX(-8px) scale(0.8);
+    opacity: 0;
+  }
+}
+
+.anim-cloud-float {
+  animation: cloudFloat 7s ease-in-out infinite;
+}
+
+.anim-glow-cloud {
+  animation: glowPulseCloud 3s ease-in-out infinite;
+}
 
 /* Holographic scan overlay */
 .holo-scan::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(to bottom, transparent 0%, rgba(0,245,255,0.04) 50%, transparent 100%);
+  background: linear-gradient(to bottom, transparent 0%, rgba(0, 245, 255, 0.04) 50%, transparent 100%);
   animation: scanLine 4s linear infinite;
   pointer-events: none;
   border-radius: inherit;
@@ -219,32 +306,136 @@ body {
 
 /* Neon border pulse */
 .neon-border-pulse {
-  box-shadow: 0 0 0 1px rgba(0,245,255,0.3), 0 0 20px rgba(0,245,255,0.15);
+  box-shadow: 0 0 0 1px rgba(0, 245, 255, 0.3), 0 0 20px rgba(0, 245, 255, 0.15);
   animation: neonBorderPulse 3s ease-in-out infinite;
 }
+
 @keyframes neonBorderPulse {
-  0%,100% { box-shadow: 0 0 0 1px rgba(0,245,255,0.3), 0 0 20px rgba(0,245,255,0.15); }
-  50%     { box-shadow: 0 0 0 1px rgba(0,245,255,0.7), 0 0 40px rgba(0,245,255,0.35), 0 0 60px rgba(99,102,241,0.2); }
+
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(0, 245, 255, 0.3), 0 0 20px rgba(0, 245, 255, 0.15);
+  }
+
+  50% {
+    box-shadow: 0 0 0 1px rgba(0, 245, 255, 0.7), 0 0 40px rgba(0, 245, 255, 0.35), 0 0 60px rgba(99, 102, 241, 0.2);
+  }
+}
+
+/* ── Ignitron Fairy Doll Flying Animations ── */
+@keyframes flyDoll {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+
+  20% {
+    transform: translate3d(14px, -18px, 0) rotate(3deg) scale(1.02);
+  }
+
+  40% {
+    transform: translate3d(24px, -8px, 0) rotate(-2deg) scale(1.01);
+  }
+
+  60% {
+    transform: translate3d(8px, -24px, 0) rotate(-4deg) scale(1.03);
+  }
+
+  80% {
+    transform: translate3d(-10px, -12px, 0) rotate(2deg) scale(1);
+  }
+
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes fairyGlow {
+
+  0%,
+  100% {
+    filter: drop-shadow(0 0 10px rgba(74, 222, 128, 0.5)) drop-shadow(0 0 22px rgba(34, 197, 94, 0.3));
+  }
+
+  50% {
+    filter: drop-shadow(0 0 20px rgba(74, 222, 128, 0.85)) drop-shadow(0 0 38px rgba(34, 197, 94, 0.55));
+  }
+}
+
+@keyframes fairyFlutter {
+
+  0%,
+  100% {
+    transform: scaleX(1) scaleY(1);
+  }
+
+  50% {
+    transform: scaleX(0.94) scaleY(1.03);
+  }
+}
+
+@keyframes leafDrift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.6) rotate(0deg);
+    opacity: 0;
+  }
+
+  30% {
+    opacity: 0.9;
+    transform: translate3d(-12px, 16px, 0) scale(1) rotate(45deg);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(-30px, 45px, 0) scale(0.3) rotate(140deg);
+  }
+}
+
+@keyframes fairySpinLoop {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+
+  50% {
+    transform: rotate(180deg) scale(1.2);
+  }
+
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+.anim-fly-doll {
+  animation: flyDoll 6.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.anim-fairy-glow {
+  animation: fairyGlow 3.5s ease-in-out infinite;
+}
+
+.anim-fairy-spin {
+  animation: fairySpinLoop 0.85s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 /* Cloud glassmorphism card upgrade */
 .cloud-card {
-  background: linear-gradient(135deg, rgba(8,15,32,0.88) 0%, rgba(4,8,18,0.94) 100%);
+  background: linear-gradient(135deg, rgba(8, 15, 32, 0.88) 0%, rgba(4, 8, 18, 0.94) 100%);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(14,165,233,0.18);
-  box-shadow: 0 12px 35px -10px rgba(0,0,0,0.85),
-              0 0 0 1px rgba(255,255,255,0.04) inset,
-              0 0 25px -8px rgba(0,245,255,0.1);
-  transition: all 0.35s cubic-bezier(0.16,1,0.3,1);
+  border: 1px solid rgba(14, 165, 233, 0.18);
+  box-shadow: 0 12px 35px -10px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset,
+    0 0 25px -8px rgba(0, 245, 255, 0.1);
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   overflow: hidden;
 }
+
 .cloud-card:hover {
-  border-color: rgba(0,245,255,0.42);
-  box-shadow: 0 20px 50px -10px rgba(0,0,0,0.9),
-              0 0 35px -5px rgba(0,245,255,0.28),
-              0 0 60px -10px rgba(99,102,241,0.22);
+  border-color: rgba(0, 245, 255, 0.42);
+  box-shadow: 0 20px 50px -10px rgba(0, 0, 0, 0.9),
+    0 0 35px -5px rgba(0, 245, 255, 0.28),
+    0 0 60px -10px rgba(99, 102, 241, 0.22);
   transform: translateY(-3px);
 }
 
@@ -255,6 +446,7 @@ body {
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
+
 .text-gradient-cyan {
   background: linear-gradient(135deg, #e0f2fe 0%, #38bdf8 35%, #00f5ff 100%);
   -webkit-background-clip: text;
@@ -276,7 +468,7 @@ html.light body {
 
 html.light .bg-carbon-pattern {
   background-color: #f8fafc;
-  background-image: 
+  background-image:
     radial-gradient(circle at 50% 0%, rgba(14, 165, 233, 0.12) 0%, transparent 60%),
     radial-gradient(circle at 100% 100%, rgba(99, 102, 241, 0.08) 0%, transparent 50%),
     linear-gradient(rgba(15, 23, 42, 0.035) 1px, transparent 1px),
@@ -398,7 +590,8 @@ html.light .bg-red-950\/60,
 html.light .bg-red-950\/60 *,
 html.light .bg-red-950\/80,
 html.light .bg-red-950\/80 * {
-  color: #991b1b !important; /* Deep Red 800: AAA accessible, 7.5:1 contrast */
+  color: #991b1b !important;
+  /* Deep Red 800: AAA accessible, 7.5:1 contrast */
 }
 
 /* Ensure winner celebration screen & podium modal remain in their glorious dark championship theme in BOTH light and dark mode */
@@ -529,15 +722,18 @@ html.light .winner-modal-podium .text-slate-400 {
 
 /* Ensure slate-400, slate-300, slate-500 are crisp, dark, and neatly visible in light mode */
 html.light .text-slate-400 {
-  color: #334155 !important; /* slate-700: clear, dark readable text */
+  color: #334155 !important;
+  /* slate-700: clear, dark readable text */
 }
 
 html.light .text-slate-300 {
-  color: #1e293b !important; /* slate-800 */
+  color: #1e293b !important;
+  /* slate-800 */
 }
 
 html.light .text-slate-500 {
-  color: #475569 !important; /* slate-600 */
+  color: #475569 !important;
+  /* slate-600 */
 }
 
 /* Light mode table borders and row contrast */
@@ -567,8 +763,8 @@ html.light .winner-modal-podium .border-white\/10 {
   border-color: rgba(255, 255, 255, 0.15) !important;
 }
 
-html.light .divide-white\/5 > * + *,
-html.light .divide-white\/10 > * + * {
+html.light .divide-white\/5>*+*,
+html.light .divide-white\/10>*+* {
   border-color: rgba(226, 232, 240, 0.8) !important;
 }
 
@@ -582,13 +778,15 @@ html.light .text-amber-100,
 html.light .text-amber-200,
 html.light .text-amber-300,
 html.light .text-amber-400 {
-  color: #92400e !important; /* Amber-800: AAA accessible, 7.3:1 contrast on white */
+  color: #92400e !important;
+  /* Amber-800: AAA accessible, 7.3:1 contrast on white */
 }
 
 html.light .text-yellow-600,
 html.light .text-amber-500,
 html.light .text-amber-600 {
-  color: #78350f !important; /* Amber-900: deep golden bronze */
+  color: #78350f !important;
+  /* Amber-900: deep golden bronze */
 }
 
 /* Yellow & amber borders */
@@ -642,12 +840,14 @@ html.light .text-cyan-300,
 html.light .text-cyan-400,
 html.light .text-sky-300,
 html.light .text-sky-400 {
-  color: #0284c7 !important; /* Sky-600 */
+  color: #0284c7 !important;
+  /* Sky-600 */
 }
 
 html.light .text-cyan-500,
 html.light .text-sky-500 {
-  color: #0369a1 !important; /* Sky-700 */
+  color: #0369a1 !important;
+  /* Sky-700 */
 }
 
 html.light .bg-cyan-950,
@@ -670,7 +870,8 @@ html.light .text-emerald-300,
 html.light .text-emerald-400,
 html.light .text-green-300,
 html.light .text-green-400 {
-  color: #047857 !important; /* Emerald-700 */
+  color: #047857 !important;
+  /* Emerald-700 */
 }
 
 html.light .bg-emerald-950,
@@ -693,7 +894,8 @@ html.light .bg-emerald-500\/20 {
 /* 5. Red & Danger: Rich Crimson (#b91c1c) */
 html.light .text-red-300,
 html.light .text-red-400 {
-  color: #b91c1c !important; /* Red-700 */
+  color: #b91c1c !important;
+  /* Red-700 */
 }
 
 html.light .bg-red-950,
@@ -717,7 +919,8 @@ html.light .bg-red-500\/20 {
 /* 6. Purple: Deep Violet (#6d28d9) */
 html.light .text-purple-300,
 html.light .text-purple-400 {
-  color: #6d28d9 !important; /* Purple-700 */
+  color: #6d28d9 !important;
+  /* Purple-700 */
 }
 
 html.light .bg-purple-950,
@@ -736,19 +939,23 @@ html.light .bg-purple-500\/20 {
 /* 7. Slate Texts for High Legibility */
 html.light .text-slate-100,
 html.light .text-slate-200 {
-  color: #1e293b !important; /* Slate-800 */
+  color: #1e293b !important;
+  /* Slate-800 */
 }
 
 html.light .text-slate-300 {
-  color: #334155 !important; /* Slate-700 */
+  color: #334155 !important;
+  /* Slate-700 */
 }
 
 html.light .text-slate-400 {
-  color: #475569 !important; /* Slate-600 */
+  color: #475569 !important;
+  /* Slate-600 */
 }
 
 html.light .text-slate-500 {
-  color: #64748b !important; /* Slate-500 */
+  color: #64748b !important;
+  /* Slate-500 */
 }
 
 /* 8. Neutral & Subtle Borders in Light Mode */
@@ -765,17 +972,21 @@ html.light .border-slate-700 {
 html.light table {
   color: #0f172a !important;
 }
+
 html.light thead {
   background-color: #f1f5f9 !important;
   border-bottom: 2px solid #e2e8f0 !important;
 }
+
 html.light thead th {
   color: #334155 !important;
   font-weight: 700 !important;
 }
+
 html.light tbody tr {
   border-bottom: 1px solid #e2e8f0 !important;
 }
+
 html.light tbody tr:hover {
   background-color: rgba(241, 245, 249, 0.7) !important;
 }
@@ -794,9 +1005,11 @@ html.light [class*="from-amber-300"] {
 html.light ::-webkit-scrollbar-track {
   background: #f1f5f9;
 }
+
 html.light ::-webkit-scrollbar-thumb {
   background: #cbd5e1;
 }
+
 html.light ::-webkit-scrollbar-thumb:hover {
   background: #0284c7;
 }
@@ -809,8 +1022,8 @@ html.light select {
   color: #0f172a !important;
   border-color: #cbd5e1 !important;
 }
+
 html.light input::placeholder,
 html.light textarea::placeholder {
   color: #94a3b8 !important;
 }
-

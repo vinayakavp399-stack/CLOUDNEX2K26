@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Users, Radio, Search, X, RefreshCw, CheckCircle2, AlertTriangle, Shield, LogOut
+  Users, Radio, Search, X, RefreshCw, CheckCircle2, AlertTriangle, Shield, LogOut,
+  PlusCircle, Trash2, UserPlus, Mail, Building
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRaceSocket } from '../context/RaceSocketContext';
@@ -29,6 +30,89 @@ export default function TeamsPage({ onLogout }) {
   const [loggingOutTeamId, setLoggingOutTeamId] = useState(null);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Add / Delete Team States
+  const [addTeamModalOpen, setAddTeamModalOpen] = useState(false);
+  const [addingTeam, setAddingTeam] = useState(false);
+  const [addTeamForm, setAddTeamForm] = useState({
+    team_id: '',
+    team_name: '',
+    leader_name: '',
+    email: '',
+    member1: '',
+    member2: '',
+    member3: '',
+    password: 'Password@123',
+    institution: 'GM University'
+  });
+
+  const [deleteTeamModalOpen, setDeleteTeamModalOpen] = useState(false);
+  const [deletingTeam, setDeletingTeam] = useState(false);
+  const [teamToDelete, setTeamToDelete] = useState(null);
+
+  const handleCreateTeam = async (e) => {
+    if (e) e.preventDefault();
+    if (!addTeamForm.team_id.trim() || !addTeamForm.team_name.trim() || !addTeamForm.leader_name.trim() || !addTeamForm.email.trim()) {
+      setErrorMsg('Please fill in Team ID, Team Name, Leader Name, and Email.');
+      return;
+    }
+    const m1 = addTeamForm.member1.trim();
+    const m2 = addTeamForm.member2.trim();
+    const m3 = addTeamForm.member3.trim();
+    if (!m1 || !m2 || !m3) {
+      setErrorMsg('Please specify all 3 team member names.');
+      return;
+    }
+
+    try {
+      setAddingTeam(true);
+      setErrorMsg('');
+      await api.admin.createTeam({
+        team_id: addTeamForm.team_id.trim().toUpperCase(),
+        team_name: addTeamForm.team_name.trim(),
+        leader_name: addTeamForm.leader_name.trim(),
+        email: addTeamForm.email.trim(),
+        members: [m1, m2, m3],
+        institution: addTeamForm.institution || 'GM University',
+        password: addTeamForm.password || 'Password@123'
+      });
+      setSuccessMsg(`Team ${addTeamForm.team_id.toUpperCase()} successfully created! Portal credentials active.`);
+      setAddTeamModalOpen(false);
+      setAddTeamForm({
+        team_id: '',
+        team_name: '',
+        leader_name: '',
+        email: '',
+        member1: '',
+        member2: '',
+        member3: '',
+        password: 'Password@123',
+        institution: 'GM University'
+      });
+      await loadTeams(true);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to create team');
+    } finally {
+      setAddingTeam(false);
+    }
+  };
+
+  const handleDeleteTeam = async () => {
+    if (!teamToDelete) return;
+    try {
+      setDeletingTeam(true);
+      setErrorMsg('');
+      await api.admin.deleteTeam(teamToDelete.team_id);
+      setSuccessMsg(`Team ${teamToDelete.team_id} (${teamToDelete.team_name}) deleted permanently.`);
+      setDeleteTeamModalOpen(false);
+      setTeamToDelete(null);
+      await loadTeams(true);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to delete team');
+    } finally {
+      setDeletingTeam(false);
+    }
+  };
 
   const loadTeams = async (silent = false) => {
     if (!silent) setLoading(true);
@@ -204,6 +288,16 @@ export default function TeamsPage({ onLogout }) {
               </div>
 
               <button
+                type="button"
+                onClick={() => setAddTeamModalOpen(true)}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 text-white text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-1.5 shadow-md shadow-red-950/60 cursor-pointer transition-all"
+                title="Register New Team"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>+ Add Team</span>
+              </button>
+
+              <button
                 onClick={() => loadTeams(false)}
                 className={`px-4 py-2 rounded-xl border text-xs font-race flex items-center space-x-2 transition-colors cursor-pointer ${
                   isLight
@@ -291,18 +385,19 @@ export default function TeamsPage({ onLogout }) {
                   <th className="py-3 px-4">#</th>
                   <th className="py-3 px-4">Team &amp; ID</th>
                   <th className="py-3 px-4">Leader &amp; Contact</th>
+                  <th className="py-3 px-4">Members (3)</th>
                   <th className="py-3 px-4">Registered On</th>
                   <th className="py-3 px-4">Session Status</th>
                   <th className="py-3 px-4">Round 1</th>
                   <th className="py-3 px-4">Round 2</th>
                   <th className="py-3 px-4">Total Score</th>
-                  <th className="py-3 px-4 text-right">Participant Session Action</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className={`divide-y ${isLight ? 'divide-slate-200' : 'divide-white/5'}`}>
                 {sortedTeams.length === 0 ? (
                   <tr>
-                    <td colSpan="9" className={`py-12 text-center font-mono-code ${isLight ? 'text-slate-500 bg-slate-50' : 'text-slate-400 bg-slate-950/30'}`}>
+                    <td colSpan="10" className={`py-12 text-center font-mono-code ${isLight ? 'text-slate-500 bg-slate-50' : 'text-slate-400 bg-slate-950/30'}`}>
                       <div className="flex flex-col items-center justify-center space-y-3">
                         <Search className={`w-8 h-8 ${isLight ? 'text-slate-400' : 'text-slate-600'}`} />
                         <p className="text-sm">
@@ -334,6 +429,10 @@ export default function TeamsPage({ onLogout }) {
                       ? (parseFloat(r1Pts || 0) + parseFloat(r2Pts || 0))
                       : parseFloat(t.total_score || 0);
 
+                    const membersList = Array.isArray(t.members) && t.members.length > 0
+                      ? t.members
+                      : [t.member1, t.member2, t.member3].filter(Boolean);
+
                     return (
                       <tr key={t.team_id} className={`transition-colors ${isLight ? 'hover:bg-slate-50' : 'hover:bg-white/5'}`}>
                         <td className={`py-3 px-4 font-bold font-race ${isLight ? 'text-slate-900' : 'text-white'}`}>#{idx + 1}</td>
@@ -345,12 +444,30 @@ export default function TeamsPage({ onLogout }) {
                             }`}>
                               {t.team_id}
                             </span>
-                            <span className={`text-[11px] truncate max-w-[140px] ${isLight ? 'text-slate-600 font-medium' : 'text-slate-500'}`}>{t.institution}</span>
+                            <span className={`text-[11px] truncate max-w-[140px] ${isLight ? 'text-slate-600 font-medium' : 'text-slate-500'}`}>{t.institution || 'GM University'}</span>
                           </div>
                         </td>
                         <td className="py-3 px-4">
                           <span className={`block font-medium ${isLight ? 'text-slate-900' : 'text-slate-200'}`}>{t.leader_name || 'Leader N/A'}</span>
                           <span className={`text-[11px] block ${isLight ? 'text-slate-500 font-medium' : 'text-slate-500'}`}>{t.email || '-'}</span>
+                        </td>
+                        <td className="py-3 px-4 min-w-[160px]">
+                          <div className="flex flex-col gap-1 text-[11px]">
+                            {membersList.length > 0 ? (
+                              membersList.map((m, mIdx) => (
+                                <span key={mIdx} className={`flex items-center space-x-1.5 ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
+                                  <span className={`w-3.5 h-3.5 rounded-full text-[9px] font-bold inline-flex items-center justify-center shrink-0 ${
+                                    isLight ? 'bg-cyan-100 text-cyan-800' : 'bg-cyan-950 border border-cyan-800 text-cyan-300'
+                                  }`}>
+                                    {mIdx + 1}
+                                  </span>
+                                  <span className="truncate max-w-[140px]">{m}</span>
+                                </span>
+                              ))
+                            ) : (
+                              <span className="text-slate-500 italic text-[11px]">None</span>
+                            )}
+                          </div>
                         </td>
                         <td className={`py-3 px-4 text-[11px] ${isLight ? 'text-slate-600 font-medium' : 'text-slate-400'}`}>
                           {formatRegDate(t.registered_at)}
@@ -376,26 +493,40 @@ export default function TeamsPage({ onLogout }) {
                         <td className={`py-3 px-4 font-bold ${isLight ? 'text-red-700' : 'text-red-400'}`}>{r2Pts !== undefined ? `${r2Pts} pts` : '-'}</td>
                         <td className={`py-3 px-4 font-bold text-sm ${isLight ? 'text-amber-800' : 'text-amber-400'}`}>{combinedScore.toFixed(1)} Pts</td>
                         <td className="py-3 px-4 text-right">
-                          {t.is_online ? (
+                          <div className="flex items-center justify-end space-x-2">
+                            {t.is_online && (
+                              <button
+                                type="button"
+                                onClick={() => handleForceLogoutTeam(t.team_id)}
+                                disabled={loggingOutTeamId === t.team_id}
+                                className={`px-2.5 py-1.5 rounded-lg text-xs font-race font-bold transition-all inline-flex items-center space-x-1 shadow-sm active:scale-95 cursor-pointer disabled:opacity-50 ${
+                                  isLight
+                                    ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                                    : 'bg-amber-950 hover:bg-amber-900 text-amber-300 hover:text-white border border-amber-700/60'
+                                }`}
+                                title="Force logout team session"
+                              >
+                                <LogOut className="w-3.5 h-3.5" />
+                                <span>Logout</span>
+                              </button>
+                            )}
+
                             <button
                               type="button"
-                              onClick={() => handleForceLogoutTeam(t.team_id)}
-                              disabled={loggingOutTeamId === t.team_id}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-race font-bold transition-all inline-flex items-center space-x-1.5 shadow-sm active:scale-95 cursor-pointer disabled:opacity-50 ${
+                              onClick={() => {
+                                setTeamToDelete(t);
+                                setDeleteTeamModalOpen(true);
+                              }}
+                              className={`p-1.5 rounded-lg border transition-all text-xs font-race font-bold cursor-pointer ${
                                 isLight
-                                  ? 'bg-red-600 hover:bg-red-700 text-white border border-red-600 shadow-md'
-                                  : 'bg-red-950 hover:bg-red-900 text-red-300 hover:text-white border border-red-700/60'
+                                  ? 'bg-red-50 hover:bg-red-100 text-red-600 border-red-200'
+                                  : 'bg-red-950/60 hover:bg-red-900 text-red-400 hover:text-white border border-red-700/50'
                               }`}
-                              title="Remotely terminate team session on participant dashboard"
+                              title={`Delete team ${t.team_id} permanently`}
                             >
-                              <LogOut className={`w-3.5 h-3.5 ${isLight ? 'text-white' : 'text-red-400'}`} />
-                              <span>{loggingOutTeamId === t.team_id ? 'Logging Out...' : 'Force Logout'}</span>
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
-                          ) : (
-                            <span className={`text-[11px] font-mono-code italic pr-2 ${isLight ? 'text-slate-400' : 'text-slate-600'}`}>
-                              Not Logged In
-                            </span>
-                          )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -406,6 +537,259 @@ export default function TeamsPage({ onLogout }) {
           </div>
         </div>
       </div>
+
+      {/* MODAL: ADD NEW TEAM */}
+      {addTeamModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+          <div className="racing-card max-w-xl w-full p-6 sm:p-7 rounded-2xl border border-cyan-500/50 shadow-2xl space-y-5 my-8">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <div className="flex items-center space-x-3">
+                <div className="w-10 h-10 rounded-xl bg-cyan-950 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
+                  <UserPlus className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="font-race text-lg sm:text-xl font-black text-white uppercase tracking-wide">
+                    REGISTER NEW TEAM
+                  </h4>
+                  <span className="text-[10px] font-mono-code text-cyan-400 font-bold uppercase tracking-wider block">
+                    Team Directory &amp; Credentials Desk
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddTeamModalOpen(false)}
+                className="text-slate-400 hover:text-white p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateTeam} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                    Team ID <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. TM-11"
+                    value={addTeamForm.team_id}
+                    onChange={(e) => setAddTeamForm({ ...addTeamForm, team_id: e.target.value.toUpperCase() })}
+                    className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code uppercase outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                    Team Name <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Apex Pioneers"
+                    value={addTeamForm.team_name}
+                    onChange={(e) => setAddTeamForm({ ...addTeamForm, team_name: e.target.value })}
+                    className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                    Leader Name <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Rahul Sharma"
+                    value={addTeamForm.leader_name}
+                    onChange={(e) => setAddTeamForm({ ...addTeamForm, leader_name: e.target.value })}
+                    className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                    Leader Email <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="e.g. rahul@example.com"
+                    value={addTeamForm.email}
+                    onChange={(e) => setAddTeamForm({ ...addTeamForm, email: e.target.value })}
+                    className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* 3 Team Members */}
+              <div className="p-3.5 rounded-xl bg-slate-950/70 border border-white/10 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-race uppercase text-cyan-400 font-bold">
+                    Team Members (Exactly 3 Members) <span className="text-red-500">*</span>
+                  </span>
+                  <span className="text-[10px] font-mono-code text-slate-400">Required</span>
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center space-x-2">
+                    <span className="w-5 h-5 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold flex items-center justify-center shrink-0">1</span>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Member 1 Name"
+                      value={addTeamForm.member1}
+                      onChange={(e) => setAddTeamForm({ ...addTeamForm, member1: e.target.value })}
+                      className="w-full bg-slate-900 border border-white/15 focus:border-cyan-500 rounded-lg px-3 py-1.5 text-xs text-white font-mono-code outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <span className="w-5 h-5 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold flex items-center justify-center shrink-0">2</span>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Member 2 Name"
+                      value={addTeamForm.member2}
+                      onChange={(e) => setAddTeamForm({ ...addTeamForm, member2: e.target.value })}
+                      className="w-full bg-slate-900 border border-white/15 focus:border-cyan-500 rounded-lg px-3 py-1.5 text-xs text-white font-mono-code outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <span className="w-5 h-5 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold flex items-center justify-center shrink-0">3</span>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Member 3 Name"
+                      value={addTeamForm.member3}
+                      onChange={(e) => setAddTeamForm({ ...addTeamForm, member3: e.target.value })}
+                      className="w-full bg-slate-900 border border-white/15 focus:border-cyan-500 rounded-lg px-3 py-1.5 text-xs text-white font-mono-code outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                    Institution
+                  </label>
+                  <input
+                    type="text"
+                    value={addTeamForm.institution}
+                    onChange={(e) => setAddTeamForm({ ...addTeamForm, institution: e.target.value })}
+                    className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                    Initial Password
+                  </label>
+                  <input
+                    type="text"
+                    value={addTeamForm.password}
+                    onChange={(e) => setAddTeamForm({ ...addTeamForm, password: e.target.value })}
+                    className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 flex space-x-3 font-race">
+                <button
+                  type="button"
+                  disabled={addingTeam}
+                  onClick={() => setAddTeamModalOpen(false)}
+                  className="w-1/2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold uppercase tracking-wider cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={addingTeam}
+                  className="w-1/2 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-red-950/60 cursor-pointer flex items-center justify-center space-x-1.5"
+                >
+                  {addingTeam ? (
+                    <>
+                      <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Registering...</span>
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Register Team</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: DELETE TEAM CONFIRMATION */}
+      {deleteTeamModalOpen && teamToDelete && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="racing-card max-w-lg w-full p-6 sm:p-7 rounded-2xl border border-red-600/70 shadow-2xl space-y-4">
+            <div className="flex items-center space-x-3 text-red-500">
+              <div className="w-10 h-10 rounded-xl bg-red-950 border border-red-500/50 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5 text-red-400" />
+              </div>
+              <div>
+                <h4 className="font-race text-lg sm:text-xl font-black text-white uppercase tracking-wide">
+                  DELETE TEAM PERMANENTLY
+                </h4>
+                <span className="text-[10px] font-mono-code text-red-400 font-bold uppercase tracking-wider block">
+                  Permanent Removal Warning
+                </span>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-red-950/40 border border-red-500/30 text-xs text-slate-200 font-mono-code leading-relaxed space-y-2">
+              <p>
+                Are you sure you want to delete <strong className="text-white">{teamToDelete.team_name}</strong> (<span className="text-red-400 font-bold">{teamToDelete.team_id}</span>)?
+              </p>
+              <ul className="space-y-1 list-disc list-inside text-slate-300 text-[11px]">
+                <li>Team profile and login account will be removed immediately.</li>
+                <li>All submitted files across all rounds will be deleted.</li>
+                <li>Any problem statement allocation will be revoked and freed.</li>
+                <li className="text-red-400 font-bold">This action cannot be undone.</li>
+              </ul>
+            </div>
+
+            <div className="pt-3 flex space-x-3 font-race">
+              <button
+                type="button"
+                disabled={deletingTeam}
+                onClick={() => {
+                  setDeleteTeamModalOpen(false);
+                  setTeamToDelete(null);
+                }}
+                className="w-1/2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold uppercase tracking-wider cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingTeam}
+                onClick={handleDeleteTeam}
+                className="w-1/2 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-red-950/60 cursor-pointer flex items-center justify-center space-x-1.5"
+              >
+                {deletingTeam ? (
+                  <>
+                    <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Team</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

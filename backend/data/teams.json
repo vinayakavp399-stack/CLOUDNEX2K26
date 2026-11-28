@@ -1,1 +1,25 @@
-[]
+[
+  {
+    "_id": "6b0ab5e5e04cc66614d98b1b",
+    "team_id": "1",
+    "team_name": "a",
+    "leader_name": "a",
+    "members": [
+      "a",
+      "a",
+      "a"
+    ],
+    "email": "a@gmail.com",
+    "institution": "GM University",
+    "is_eliminated": false,
+    "total_score": 0.0,
+    "scores": {},
+    "created_at": "2026-11-28T11:07:17.692341",
+    "registered_at": "2026-11-28T11:07:17.692341",
+    "allocated_at": "2026-11-28T11:08:40.206108",
+    "allocation_batch_id": "BATCH-F3DC89E5",
+    "assigned_problem_id": "PS-09",
+    "assigned_problem_number": 9,
+    "assigned_problem_title": "AI-Driven Tire Degradation & Weather Predictive Microservices"
+  }
+]

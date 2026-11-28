@@ -11,7 +11,7 @@ from app.auth import decode_token, check_participant_session
 from app.config import settings
 from app.database import db_manager
 from app.models import UserRole
-from app.routers import admin, auth, leaderboard, rounds, submissions
+from app.routers import admin, auth, integrations, leaderboard, rounds, submissions
 from app.seed_data import seed_database
 from app.event_manager import event_manager, ws_manager
 
@@ -47,6 +47,7 @@ app.include_router(rounds.router, prefix=settings.API_V1_STR)
 app.include_router(submissions.router, prefix=settings.API_V1_STR)
 app.include_router(admin.router, prefix=settings.API_V1_STR)
 app.include_router(leaderboard.router, prefix=settings.API_V1_STR)
+app.include_router(integrations.router, prefix=settings.API_V1_STR)
 
 
 @app.get("/")
@@ -181,6 +182,12 @@ async def startup_event():
     logger.info("Ready for Green Flag racing!")
     # Start the continuous round deadline monitor
     asyncio.create_task(round_timer_monitor())
+    # Auto-sync allocations from Google Forms backup if Cloudnex was offline
+    try:
+        from app.routers.integrations import pull_allocations_from_google_script
+        asyncio.create_task(pull_allocations_from_google_script())
+    except Exception as e:
+        logger.info(f"Startup Google Forms sync: {e}")
 
 
 @app.get("/health")

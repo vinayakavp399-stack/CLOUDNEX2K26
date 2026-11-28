@@ -1,5 +1,5 @@
 const PROD_BACKEND_URL = 'https://cloudnex-backend.onrender.com';
-const API_BASE = import.meta.env.VITE_API_URL
+export const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL.replace(/\/+$/, '')}/api/v1`
   : (import.meta.env.PROD ? `${PROD_BACKEND_URL}/api/v1` : '/api/v1');
 
@@ -319,6 +319,48 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(problemData)
       });
+    },
+    syncGoogleScript: async (url = null) => {
+      let endpoint = '/integrations/google-script/sync';
+      if (url) endpoint += `?url=${encodeURIComponent(url)}`;
+      return request(endpoint, { method: 'POST' });
+    },
+    pullGoogleScript: async (url = null) => {
+      let endpoint = '/integrations/google-script/pull';
+      if (url) endpoint += `?url=${encodeURIComponent(url)}`;
+      return request(endpoint, { method: 'POST' });
+    },
+    deleteTeam: async (teamId) => {
+      return request(`/admin/teams/${encodeURIComponent(teamId)}`, {
+        method: 'DELETE'
+      });
+    },
+    createTeam: async (teamData) => {
+      return request('/admin/teams', {
+        method: 'POST',
+        body: JSON.stringify(teamData)
+      });
+    },
+    getAllocationReport: async () => {
+      return request('/admin/allocation/report');
+    },
+    downloadAllocationReportPdf: async () => {
+      const token = getAuthToken('/admin');
+      const url = `${API_BASE}/admin/allocation/report/pdf${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+      const res = await fetch(url, {
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        }
+      });
+      if (!res.ok) {
+        let errDetail = 'Failed to generate allocation PDF report';
+        try {
+          const json = await res.json();
+          if (json?.detail) errDetail = json.detail;
+        } catch {}
+        throw new Error(errDetail);
+      }
+      return await res.blob();
     },
     setWinnerAnnouncement: async (action = 'set', seconds = 10, winnerTeamId = null, runnerUpTeamId = null) => {
       let url = `/admin/winner-announcement?action=${action}&seconds=${seconds}`;

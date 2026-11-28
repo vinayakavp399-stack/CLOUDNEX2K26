@@ -1,13 +1,17 @@
 import asyncio
+import csv
 from datetime import datetime, timedelta
+import io
 import logging
 import math
 import random
+import re
 import secrets
 from typing import Any, Dict, List, Optional
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from app.auth import get_current_admin
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from pydantic import BaseModel
+from app.auth import decode_token, get_current_admin, get_password_hash
 from app.database import db_manager
 from app.models import (
     AllocationConfigUpdate,
@@ -1077,6 +1081,13 @@ async def publish_round_problems(round_number: int, current_admin: dict = Depend
             "problem_published": True,
             "timestamp": now_iso
         })
+
+    # Auto-sync with connected Google Form / Google Sheet
+    try:
+        from app.routers.integrations import push_allocations_to_google_script
+        asyncio.create_task(push_allocations_to_google_script())
+    except Exception as sync_err:
+        logger.warning(f"Google Sheet auto-sync trigger error: {sync_err}")
         await ws_manager.broadcast("ROUND_STATUS_CHANGED", {
             "round_number": r_n,
             "problem_published": True,
@@ -1221,6 +1232,148 @@ async def get_all_teams_admin(current_admin: dict = Depends(get_current_admin)):
 
     # Sort by total_score descending
     return sorted(result, key=lambda x: float(x.get("total_score") or 0.0), reverse=True)
+
+
+class TeamCreateAdmin(BaseModel):
+    team_id: str
+    team_name: Optional[str] = None
+    leader_name: str
+    members: List[str] = []
+    email: str
+    password: Optional[str] = "Password@123"
+
+
+@router.post("/teams")
+async def create_team_admin(
+    payload: TeamCreateAdmin,
+    current_admin: dict = Depends(get_current_admin)
+):
+    teams_col = db_manager.get_collection("teams")
+    users_col = db_manager.get_collection("users")
+    audit_col = db_manager.get_collection("audit_logs")
+    now_iso = datetime.utcnow().isoformat()
+
+    clean_team_id = payload.team_id.strip().upper()
+    if not clean_team_id:
+        raise HTTPException(status_code=400, detail="Team ID cannot be empty.")
+
+    # Check for duplicate team_id in teams or username in users
+    if teams_col.find_one({"team_id": {"$regex": f"^{clean_team_id}$", "$options": "i"}}):
+        raise HTTPException(status_code=400, detail=f"Team ID '{clean_team_id}' is already registered.")
+
+    clean_email = payload.email.strip().lower()
+    if not clean_email or "@" not in clean_email:
+        raise HTTPException(status_code=400, detail="Please provide a valid email address.")
+
+    clean_leader = payload.leader_name.strip()
+    if not clean_leader:
+        raise HTTPException(status_code=400, detail="Leader name cannot be empty.")
+
+    clean_members = [m.strip() for m in payload.members if m and m.strip()]
+    clean_team_name = (payload.team_name or "").strip() or f"Team {clean_team_id}"
+
+    password = (payload.password or "").strip() or "Password@123"
+    hashed_pwd = get_password_hash(password)
+
+    team_doc = {
+        "team_id": clean_team_id,
+        "team_name": clean_team_name,
+        "leader_name": clean_leader,
+        "members": clean_members,
+        "email": clean_email,
+        "institution": "GM University",
+        "is_eliminated": False,
+        "total_score": 0.0,
+        "scores": {},
+        "created_at": now_iso,
+        "registered_at": now_iso
+    }
+    teams_col.insert_one(team_doc)
+
+    user_doc = {
+        "id": str(uuid.uuid4()),
+        "username": clean_team_id,
+        "email": clean_email,
+        "hashed_password": hashed_pwd,
+        "role": UserRole.PARTICIPANT,
+        "team_id": clean_team_id,
+        "team_name": clean_team_name,
+        "full_name": clean_leader,
+        "institution": "GM University",
+        "created_at": now_iso
+    }
+    users_col.insert_one(user_doc)
+
+    audit_col.insert_one({
+        "action": "TEAM_MANUALLY_CREATED",
+        "actor": current_admin["username"],
+        "details": {"team_id": clean_team_id, "team_name": clean_team_name, "email": clean_email},
+        "timestamp": now_iso
+    })
+
+    invalidate_rounds_cache()
+    await ws_manager.broadcast("TEAMS_UPDATED", {"timestamp": now_iso, "team_id": clean_team_id})
+
+    # Trigger background sync to Google Sheet
+    try:
+        from app.routers.integrations import push_allocations_to_google_script
+        asyncio.create_task(push_allocations_to_google_script())
+    except Exception:
+        pass
+
+    if "_id" in team_doc:
+        team_doc["_id"] = str(team_doc["_id"])
+    return {
+        "message": f"Team '{clean_team_id}' ({clean_team_name}) created successfully!",
+        "team": team_doc,
+        "default_password": password
+    }
+
+
+@router.delete("/teams/{team_id}")
+async def delete_team_admin(
+    team_id: str,
+    current_admin: dict = Depends(get_current_admin)
+):
+    teams_col = db_manager.get_collection("teams")
+    users_col = db_manager.get_collection("users")
+    submissions_col = db_manager.get_collection("submissions")
+    allocations_col = db_manager.get_collection("allocations")
+    audit_col = db_manager.get_collection("audit_logs")
+    now_iso = datetime.utcnow().isoformat()
+
+    clean_id = team_id.strip()
+    existing = teams_col.find_one({"team_id": {"$regex": f"^{clean_id}$", "$options": "i"}})
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Team '{team_id}' not found.")
+
+    target_id = existing.get("team_id", clean_id)
+    teams_col.delete_many({"team_id": target_id})
+    users_col.delete_many({"team_id": target_id})
+    submissions_col.delete_many({"team_id": target_id})
+    allocations_col.delete_many({"team_id": target_id})
+
+    audit_col.insert_one({
+        "action": "TEAM_DELETED",
+        "actor": current_admin["username"],
+        "details": {"team_id": target_id, "team_name": existing.get("team_name")},
+        "timestamp": now_iso
+    })
+
+    invalidate_rounds_cache()
+    await ws_manager.broadcast("TEAMS_UPDATED", {"timestamp": now_iso, "deleted_team_id": target_id})
+
+    # Trigger background sync to Google Sheet
+    try:
+        from app.routers.integrations import push_allocations_to_google_script
+        asyncio.create_task(push_allocations_to_google_script())
+    except Exception:
+        pass
+
+    return {
+        "message": f"Team '{target_id}' ({existing.get('team_name')}) has been permanently deleted.",
+        "team_id": target_id
+    }
 
 
 @router.post("/teams/{team_id}/logout")
@@ -1859,6 +2012,13 @@ async def allocate_problem_statements(
             "timestamp": now_iso
         })
 
+    # Auto-sync with connected Google Form / Google Sheet
+    try:
+        from app.routers.integrations import push_allocations_to_google_script
+        asyncio.create_task(push_allocations_to_google_script())
+    except Exception as sync_err:
+        logger.warning(f"Google Sheet auto-sync trigger error: {sync_err}")
+
     return {
         "message": f"Successfully generated balanced random allocation for {num_teams} teams across {num_problems} problem statements!",
         "batch_id": batch_id,
@@ -1866,6 +2026,311 @@ async def allocate_problem_statements(
         "problems_count": num_problems,
         "is_finalized": True,
         "timestamp": now_iso
+    }
+
+
+@router.get("/allocation/report/pdf")
+async def download_allocation_report_pdf(
+    token: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None)
+):
+    """
+    Exports a clean, professional, neatly formatted PDF report of all championship teams
+    and their allocated problem statements for official documentation.
+    """
+    import html
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib import colors
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+
+    # Resilient admin authentication: accept Bearer header OR ?token= query parameter
+    raw_token = token
+    if not raw_token and authorization:
+        parts = authorization.split()
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            raw_token = parts[1]
+        elif len(parts) == 1:
+            raw_token = parts[0]
+
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication token required to download allocation report"
+        )
+
+    payload = decode_token(raw_token)
+    if not payload or payload.get("role") != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access restricted to Race Director (Admin) only."
+        )
+
+    try:
+        teams_col = db_manager.get_collection("teams")
+        problems_col = db_manager.get_collection("problem_statements")
+
+        all_teams = list(teams_col.find({"is_eliminated": {"$ne": True}}))
+        all_problems = list(problems_col.find())
+
+        def _sort_key(t):
+            tid = t.get("team_id", "")
+            nums = re.findall(r'\d+', tid)
+            return (int(nums[0]) if nums else 999, tid)
+
+        sorted_teams = sorted(all_teams, key=_sort_key)
+
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(
+            buf,
+            pagesize=landscape(A4),
+            leftMargin=25,
+            rightMargin=25,
+            topMargin=25,
+            bottomMargin=25
+        )
+
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            'DocTitle',
+            parent=styles['Normal'],
+            fontSize=15,
+            leading=18,
+            fontName='Helvetica-Bold',
+            textColor=colors.HexColor('#8B0000'),
+            alignment=1
+        )
+        sub_style = ParagraphStyle(
+            'DocSub',
+            parent=styles['Normal'],
+            fontSize=8.5,
+            leading=11,
+            fontName='Helvetica',
+            textColor=colors.HexColor('#444444'),
+            alignment=1
+        )
+        meta_style = ParagraphStyle(
+            'DocMeta',
+            parent=styles['Normal'],
+            fontSize=7.5,
+            leading=10,
+            fontName='Helvetica-Oblique',
+            textColor=colors.HexColor('#666666'),
+            alignment=1
+        )
+
+        story = [
+            Paragraph("CLOUDNEX 2K26 — OFFICIAL PROBLEM STATEMENT ALLOCATION REPORT", title_style),
+            Paragraph("GM UNIVERSITY, DAVANGERE &bull; DEPARTMENT OF CLOUD COMPUTING &amp; BUSINESS SYSTEMS &bull; IGNITRON 2K26", sub_style),
+            Paragraph(f"Generated on {datetime.utcnow().strftime('%d %b %Y, %H:%M UTC')} &bull; Total Registered Teams: {len(sorted_teams)}", meta_style),
+            Spacer(1, 12)
+        ]
+
+        header_style = ParagraphStyle('HeadStyle', parent=styles['Normal'], fontSize=8, leading=10, fontName='Helvetica-Bold', textColor=colors.white)
+        cell_style = ParagraphStyle('RowStyle', parent=styles['Normal'], fontSize=7.5, leading=9.5, fontName='Helvetica')
+        cell_bold = ParagraphStyle('RowBold', parent=styles['Normal'], fontSize=7.5, leading=9.5, fontName='Helvetica-Bold')
+
+        def safe_xml(val):
+            if val is None:
+                return ""
+            return html.escape(str(val).strip())
+
+        # Landscape A4 width is 842. Margins 25*2 = 50. Usable width = 792.
+        col_widths = [25, 55, 115, 95, 175, 62, 265]
+        headers = ["#", "Team ID", "Team Name", "Leader", "Members (3)", "PS ID", "Problem Statement Title"]
+        table_data = [[Paragraph(safe_xml(h), header_style) for h in headers]]
+
+        for idx, t in enumerate(sorted_teams, 1):
+            pid = t.get("assigned_problem_id") or ""
+            pnum = t.get("assigned_problem_number") or ""
+            prob = None
+            if pid:
+                prob = next((p for p in all_problems if p.get("problem_id") == pid), None)
+            elif pnum:
+                prob = next((p for p in all_problems if p.get("problem_number") == pnum), None)
+
+            prob_title = prob.get("title") if prob else (t.get("assigned_problem_title") or "Pending Allocation")
+            if not pid and prob:
+                pid = prob.get("problem_id", "")
+
+            members = t.get("members") or []
+            m_list = []
+            for i in range(3):
+                m_name = members[i] if i < len(members) and members[i] else (t.get(f"member{i+1}") or "")
+                if m_name:
+                    m_list.append(f"{i+1}. {safe_xml(m_name)}")
+            members_str = "<br/>".join(m_list) if m_list else "—"
+
+            table_data.append([
+                Paragraph(str(idx), cell_style),
+                Paragraph(safe_xml(t.get("team_id", "")), cell_bold),
+                Paragraph(safe_xml(t.get("team_name", "")), cell_style),
+                Paragraph(safe_xml(t.get("leader_name", "")), cell_style),
+                Paragraph(members_str, cell_style),
+                Paragraph(safe_xml(pid or "UNASSIGNED"), cell_bold),
+                Paragraph(safe_xml(prob_title), cell_style)
+            ])
+
+        table = Table(table_data, colWidths=col_widths, repeatRows=1)
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#8B0000')),
+            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 3.5),
+            ('TOPPADDING', (0, 0), (-1, -1), 3.5),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#D1D5DB')),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#F8FAFC')])
+        ]))
+
+        story.append(table)
+        doc.build(story)
+        pdf_bytes = buf.getvalue()
+
+        filename = f"CLOUDNEX_Problem_Allocation_Report_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.pdf"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"'
+            }
+        )
+    except Exception as e:
+        logger.error(f"Error generating allocation PDF report: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate allocation PDF report: {str(e)}"
+        )
+
+
+@router.get("/allocation/report/csv")
+async def download_allocation_report_csv(current_admin: dict = Depends(get_current_admin)):
+    """
+    Exports a clean, neatly formatted CSV report of all championship teams and their
+    allocated problem statements for Excel, Google Sheets, or race stewards records.
+    """
+    teams_col = db_manager.get_collection("teams")
+    problems_col = db_manager.get_collection("problem_statements")
+
+    all_teams = list(teams_col.find({"is_eliminated": {"$ne": True}}))
+    all_problems = list(problems_col.find())
+
+    def _sort_key(t):
+        tid = t.get("team_id", "")
+        nums = re.findall(r'\d+', tid)
+        return (int(nums[0]) if nums else 999, tid)
+
+    sorted_teams = sorted(all_teams, key=_sort_key)
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    
+    # Headers
+    writer.writerow([
+        "Team ID",
+        "Team Name",
+        "Leader Name",
+        "Member 1",
+        "Member 2",
+        "Member 3",
+        "Leader Email",
+        "Institution",
+        "Allocated Problem ID",
+        "Problem Number",
+        "Problem Statement Title",
+        "Allocated Timestamp"
+    ])
+
+    for t in sorted_teams:
+        pid = t.get("assigned_problem_id") or ""
+        pnum = t.get("assigned_problem_number") or ""
+        prob = None
+        if pid:
+            prob = next((p for p in all_problems if p.get("problem_id") == pid), None)
+        elif pnum:
+            prob = next((p for p in all_problems if p.get("problem_number") == pnum), None)
+
+        prob_title = prob.get("title") if prob else (t.get("assigned_problem_title") or "Pending Allocation")
+        if not pid and prob:
+            pid = prob.get("problem_id", "")
+        if not pnum and prob:
+            pnum = prob.get("problem_number", "")
+
+        members = t.get("members") or []
+        m1 = members[0] if len(members) > 0 else ""
+        m2 = members[1] if len(members) > 1 else ""
+        m3 = members[2] if len(members) > 2 else ""
+
+        writer.writerow([
+            t.get("team_id", ""),
+            t.get("team_name", ""),
+            t.get("leader_name", ""),
+            m1,
+            m2,
+            m3,
+            t.get("email", ""),
+            "GM University",
+            pid or "UNASSIGNED",
+            pnum or "",
+            prob_title,
+            t.get("allocated_at", "")
+        ])
+
+    csv_content = output.getvalue()
+    filename = f"CLOUDNEX_Problem_Allocation_Report_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv"
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"'
+        }
+    )
+
+
+@router.get("/allocation/report")
+async def get_allocation_report_json(current_admin: dict = Depends(get_current_admin)):
+    """
+    Returns clean JSON report of all team problem statement allocations.
+    """
+    teams_col = db_manager.get_collection("teams")
+    problems_col = db_manager.get_collection("problem_statements")
+
+    all_teams = list(teams_col.find({"is_eliminated": {"$ne": True}}))
+    all_problems = list(problems_col.find())
+
+    def _sort_key(t):
+        tid = t.get("team_id", "")
+        nums = re.findall(r'\d+', tid)
+        return (int(nums[0]) if nums else 999, tid)
+
+    sorted_teams = sorted(all_teams, key=_sort_key)
+    report = []
+
+    for t in sorted_teams:
+        pid = t.get("assigned_problem_id") or ""
+        pnum = t.get("assigned_problem_number") or ""
+        prob = None
+        if pid:
+            prob = next((p for p in all_problems if p.get("problem_id") == pid), None)
+        elif pnum:
+            prob = next((p for p in all_problems if p.get("problem_number") == pnum), None)
+
+        prob_title = prob.get("title") if prob else (t.get("assigned_problem_title") or "Pending Allocation")
+        report.append({
+            "team_id": t.get("team_id", ""),
+            "team_name": t.get("team_name", ""),
+            "leader_name": t.get("leader_name", ""),
+            "members": t.get("members", []),
+            "email": t.get("email", ""),
+            "institution": "GM University",
+            "problem_id": pid or (prob.get("problem_id") if prob else "UNASSIGNED"),
+            "problem_number": pnum or (prob.get("problem_number") if prob else ""),
+            "problem_title": prob_title,
+            "allocated_at": t.get("allocated_at", "")
+        })
+
+    return {
+        "count": len(report),
+        "report": report
     }
 
 
@@ -2019,6 +2484,13 @@ async def create_or_bulk_upload_problems(
             "timestamp": now_iso
         })
 
+    # Auto-push updated problem statements to Google Apps Script / Google Form backup
+    try:
+        from app.routers.integrations import push_problem_statements_to_google_script
+        asyncio.create_task(push_problem_statements_to_google_script())
+    except Exception as sync_err:
+        logger.warning(f"Google Script problem sync error: {sync_err}")
+
     return {"message": f"Successfully saved {len(created)} problem statements.", "problems": created}
 
 
@@ -2032,12 +2504,22 @@ async def update_problem_statement(
     audit_col = db_manager.get_collection("audit_logs")
     now_iso = datetime.utcnow().isoformat()
 
-    existing = problems_col.find_one({"problem_id": problem_id}) or problems_col.find_one({"_id": problem_id})
+    clean_pid = (problem_id or "").strip()
+    existing = (
+        problems_col.find_one({"problem_id": clean_pid})
+        or problems_col.find_one({"problem_id": clean_pid.upper()})
+        or problems_col.find_one({"problem_id": {"$regex": f"^{re.escape(clean_pid)}$", "$options": "i"}})
+        or problems_col.find_one({"_id": clean_pid})
+    )
     if not existing:
-        raise HTTPException(404, "Problem statement not found")
+        nums = re.findall(r'\d+', clean_pid)
+        if nums:
+            existing = problems_col.find_one({"problem_number": int(nums[0])})
 
-    # Strictly edit previous existing fields in-place in MongoDB.
-    # Do NOT create separate columns or extra custom fields.
+    if not existing:
+        raise HTTPException(404, f"Problem statement '{problem_id}' not found")
+
+    # Strictly edit previous existing fields in-place in database.
     allowed_fields = {
         "title", "tagline", "scenario", "description",
         "functional_requirements", "technical_constraints",
@@ -2048,6 +2530,11 @@ async def update_problem_statement(
     for k, v in payload.dict(exclude_unset=True).items():
         if v is not None and k in allowed_fields:
             update_fields[k] = v
+
+    if "description" in update_fields and "scenario" not in update_fields:
+        update_fields["scenario"] = update_fields["description"]
+    elif "scenario" in update_fields and "description" not in update_fields:
+        update_fields["description"] = update_fields["scenario"]
 
     update_fields["updated_at"] = now_iso
     problems_col.update_one({"_id": existing["_id"]}, {"$set": update_fields})
@@ -2067,6 +2554,13 @@ async def update_problem_statement(
             "round_number": int(doc_copy.get("round_number", 1)),
             "timestamp": now_iso
         })
+
+    # Auto-push updated problem statements to Google Apps Script / Google Form backup
+    try:
+        from app.routers.integrations import push_problem_statements_to_google_script
+        asyncio.create_task(push_problem_statements_to_google_script())
+    except Exception as sync_err:
+        logger.warning(f"Google Script problem sync error: {sync_err}")
 
     return updated_doc
 

@@ -5,7 +5,7 @@ import {
   TrendingUp, Activity, Terminal, ArrowUpRight, ShieldAlert, Radio,
   Shuffle, Upload, Download, Layers, BarChart3, Sparkles, Check, X,
   PlusCircle, Database, HelpCircle, RotateCcw, Trophy, XCircle, ArrowLeft,
-  Search, LogOut, Sun, Moon
+  Search, LogOut, Sun, Moon, Trash2, UserPlus, Mail, Building
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useRaceSocket } from '../context/RaceSocketContext';
@@ -470,11 +470,21 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
     };
   }, []);
 
+  // Problem Form Edit Protection: never allow background polling to wipe active edits
+  const problemFormDirtyRef = useRef(false);
+  const lastLoadedProblemIndexRef = useRef(-1);
+
   // Update Problem Editor form when problem selection changes
   useEffect(() => {
-    if (problemStatements && problemStatements.length > 0) {
+    if (!problemStatements || problemStatements.length === 0) return;
+    const indexChanged = lastLoadedProblemIndexRef.current !== selectedProblemIndex;
+
+    // Only load from problemStatements if index changed OR if user hasn't edited the form
+    if (indexChanged || !problemFormDirtyRef.current) {
       const p = problemStatements[selectedProblemIndex] || problemStatements[0];
       if (p) {
+        lastLoadedProblemIndexRef.current = selectedProblemIndex;
+        problemFormDirtyRef.current = false;
         setProblemForm({
           problem_id: p.problem_id || `PS-${(selectedProblemIndex + 1).toString().padStart(2, '0')}`,
           problem_number: p.problem_number || (selectedProblemIndex + 1),
@@ -485,7 +495,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
         });
       }
     }
-  }, [selectedProblemIndex, problemStatements]);
+  }, [selectedProblemIndex, problemStatements, maxTeamsInput]);
 
   // Round Management Handlers (Instant Optimistic Updates)
   const handleOpenRound = async (roundNumber, deadlineMinutes = null, publishProblems = true) => {
@@ -1315,37 +1325,51 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
   }, [activeTab, Boolean(winnerAnnouncement?.is_announced), announcementDismissed]);
 
   // Save Problem Statement
+  const [savingProblem, setSavingProblem] = useState(false);
   const handleSaveProblem = async (e) => {
     e.preventDefault();
     try {
+      setSavingProblem(true);
       setErrorMsg('');
       const pid = problemForm.problem_id || `PS-${(selectedProblemIndex + 1).toString().padStart(2, '0')}`;
       const updatedFields = {
-        title: problemForm.title,
-        description: problemForm.description,
-        scenario: problemForm.description,
+        title: (problemForm.title || '').trim(),
+        description: (problemForm.description || '').trim(),
+        scenario: (problemForm.description || '').trim(),
         max_capacity: Number(problemForm.max_capacity) || 5,
-        is_published: problemForm.is_published
+        is_published: Boolean(problemForm.is_published)
       };
 
       // Optimistic update
       setProblemStatements(prev => (prev || []).map(p => {
-        if (p.problem_id === pid) {
+        if (p.problem_id === pid || p.id === pid) {
           return { ...p, ...updatedFields };
         }
         return p;
       }));
 
-      setSuccessMsg(`Problem statement ${pid} successfully updated!`);
+      // Directly await backend update to guarantee persistence before any reload
+      const res = await api.admin.updateProblemStatement(pid, updatedFields);
+      problemFormDirtyRef.current = false;
 
-      api.admin.updateProblemStatement(pid, updatedFields)
-        .then(() => scheduleLoadData(400))
-        .catch(err => {
-          setErrorMsg(err.message || 'Failed to update problem statement');
-          loadData(true);
-        });
+      if (res) {
+        setProblemStatements(prev => (prev || []).map(p => {
+          if (p.problem_id === pid || p.id === pid) {
+            return { ...p, ...res, ...updatedFields };
+          }
+          return p;
+        }));
+      }
+
+      setSuccessMsg(`Problem statement ${pid} successfully updated and saved!`);
+      if (typeof broadcastLocalEvent === 'function') {
+        broadcastLocalEvent('PROBLEM_UPDATED', { problem_id: pid, problem: updatedFields });
+      }
+      await loadData(true);
     } catch (err) {
       setErrorMsg(err.message || 'Failed to update problem statement');
+    } finally {
+      setSavingProblem(false);
     }
   };
 
@@ -1386,6 +1410,136 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
       await loadData();
     } catch (err) {
       setErrorMsg(err.message || 'Failed to reset allocation');
+    }
+  };
+
+  const [syncingGoogle, setSyncingGoogle] = useState(false);
+  const handleGoogleFormsPull = async () => {
+    try {
+      setSyncingGoogle(true);
+      setErrorMsg('');
+      setSuccessMsg('');
+      const res = await api.admin.pullGoogleScript();
+      if (res && res.synced_count > 0) {
+        setSuccessMsg(`Successfully restored and synced ${res.synced_count} team allocations from Google Forms backup!`);
+      } else {
+        setSuccessMsg(res?.message || 'Checked Google Forms backup. All allocations are in sync.');
+      }
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to sync with Google Forms backup');
+    } finally {
+      setSyncingGoogle(false);
+    }
+  };
+
+  const [downloadingReport, setDownloadingReport] = useState(false);
+  const handleDownloadAllocationReport = async () => {
+    try {
+      setDownloadingReport(true);
+      setErrorMsg('');
+      const blob = await api.admin.downloadAllocationReportPdf();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `CLOUDNEX_Problem_Allocation_Report_${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        try {
+          window.URL.revokeObjectURL(url);
+          document.body.removeChild(a);
+        } catch {}
+      }, 200);
+      setSuccessMsg('Problem Statement Allocation report (PDF) downloaded successfully!');
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to download allocation PDF report');
+    } finally {
+      setDownloadingReport(false);
+    }
+  };
+
+  // Team Management State
+  const [addTeamModalOpen, setAddTeamModalOpen] = useState(false);
+  const [addingTeam, setAddingTeam] = useState(false);
+  const [addTeamForm, setAddTeamForm] = useState({
+    team_id: '',
+    team_name: '',
+    leader_name: '',
+    email: '',
+    member1: '',
+    member2: '',
+    member3: '',
+    password: 'Password@123',
+    institution: 'GM University'
+  });
+
+  const [deleteTeamModalOpen, setDeleteTeamModalOpen] = useState(false);
+  const [deletingTeam, setDeletingTeam] = useState(false);
+  const [teamToDelete, setTeamToDelete] = useState(null);
+  const [teamSearchQuery, setTeamSearchQuery] = useState('');
+
+  const handleCreateTeam = async (e) => {
+    if (e) e.preventDefault();
+    if (!addTeamForm.team_id.trim() || !addTeamForm.team_name.trim() || !addTeamForm.leader_name.trim() || !addTeamForm.email.trim()) {
+      setErrorMsg('Please enter Team ID, Team Name, Leader Name, and Email.');
+      return;
+    }
+    const m1 = addTeamForm.member1.trim();
+    const m2 = addTeamForm.member2.trim();
+    const m3 = addTeamForm.member3.trim();
+    if (!m1 || !m2 || !m3) {
+      setErrorMsg('Please specify all 3 team member names.');
+      return;
+    }
+
+    try {
+      setAddingTeam(true);
+      setErrorMsg('');
+      await api.admin.createTeam({
+        team_id: addTeamForm.team_id.trim().toUpperCase(),
+        team_name: addTeamForm.team_name.trim(),
+        leader_name: addTeamForm.leader_name.trim(),
+        email: addTeamForm.email.trim(),
+        members: [m1, m2, m3],
+        institution: addTeamForm.institution || 'GM University',
+        password: addTeamForm.password || 'Password@123'
+      });
+      setSuccessMsg(`Team ${addTeamForm.team_id.toUpperCase()} successfully created! Portal credentials active.`);
+      setAddTeamModalOpen(false);
+      setAddTeamForm({
+        team_id: '',
+        team_name: '',
+        leader_name: '',
+        email: '',
+        member1: '',
+        member2: '',
+        member3: '',
+        password: 'Password@123',
+        institution: 'GM University'
+      });
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to create team');
+    } finally {
+      setAddingTeam(false);
+    }
+  };
+
+  const handleDeleteTeam = async () => {
+    if (!teamToDelete) return;
+    try {
+      setDeletingTeam(true);
+      setErrorMsg('');
+      await api.admin.deleteTeam(teamToDelete.team_id);
+      setSuccessMsg(`Team ${teamToDelete.team_id} (${teamToDelete.team_name}) deleted permanently.`);
+      setDeleteTeamModalOpen(false);
+      setTeamToDelete(null);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to delete team');
+    } finally {
+      setDeletingTeam(false);
     }
   };
 
@@ -2743,21 +2897,63 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                           setResetConfirmText('');
                           setResetModalOpen(true);
                         }}
-                        className="px-4 py-2.5 rounded-xl bg-amber-950/80 hover:bg-amber-900 border border-amber-600/50 text-amber-300 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all"
+                        className="px-4 py-2.5 rounded-xl bg-amber-950/80 hover:bg-amber-900 border border-amber-600/50 text-amber-300 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all cursor-pointer"
                       >
                         <RefreshCw className="w-4 h-4" />
                         <span>Reset Allocation</span>
                       </button>
+
+                      <button
+                        onClick={handleGoogleFormsPull}
+                        disabled={syncingGoogle}
+                        title="Restore & Sync allocations from Google Forms backup"
+                        className="px-4 py-2.5 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/50 text-cyan-300 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all shadow-sm cursor-pointer"
+                      >
+                        <Database className={`w-4 h-4 text-cyan-400 ${syncingGoogle ? 'animate-spin' : ''}`} />
+                        <span>{syncingGoogle ? 'Syncing...' : 'Sync From Google Forms'}</span>
+                      </button>
+
+                      <button
+                        onClick={handleDownloadAllocationReport}
+                        disabled={downloadingReport}
+                        title="Download complete team problem allocation report (PDF)"
+                        className="px-4 py-2.5 rounded-xl bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-500/50 text-emerald-300 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all shadow-sm cursor-pointer"
+                      >
+                        <Download className={`w-4 h-4 text-emerald-400 ${downloadingReport ? 'animate-bounce' : ''}`} />
+                        <span>{downloadingReport ? 'Generating PDF...' : 'Download Report (PDF)'}</span>
+                      </button>
                     </>
                   ) : (
-                    <button
-                      onClick={handleAllocateProblems}
-                      disabled={allocating}
-                      className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all glow-green shadow-lg shadow-emerald-950/50"
-                    >
-                      <Shuffle className="w-4 h-4" />
-                      <span>{allocating ? 'Distributing Teams...' : 'Generate Random Allocation'}</span>
-                    </button>
+                    <>
+                      <button
+                        onClick={handleAllocateProblems}
+                        disabled={allocating}
+                        className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all glow-green shadow-lg shadow-emerald-950/50 cursor-pointer"
+                      >
+                        <Shuffle className="w-4 h-4" />
+                        <span>{allocating ? 'Distributing Teams...' : 'Generate Random Allocation'}</span>
+                      </button>
+
+                      <button
+                        onClick={handleGoogleFormsPull}
+                        disabled={syncingGoogle}
+                        title="Restore & Sync allocations from Google Forms backup"
+                        className="px-4 py-2.5 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/50 text-cyan-300 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all shadow-sm cursor-pointer"
+                      >
+                        <Database className={`w-4 h-4 text-cyan-400 ${syncingGoogle ? 'animate-spin' : ''}`} />
+                        <span>{syncingGoogle ? 'Syncing...' : 'Sync From Google Forms'}</span>
+                      </button>
+
+                      <button
+                        onClick={handleDownloadAllocationReport}
+                        disabled={downloadingReport}
+                        title="Download complete team problem allocation report (PDF)"
+                        className="px-4 py-2.5 rounded-xl bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-500/50 text-emerald-300 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all shadow-sm cursor-pointer"
+                      >
+                        <Download className={`w-4 h-4 text-emerald-400 ${downloadingReport ? 'animate-bounce' : ''}`} />
+                        <span>{downloadingReport ? 'Generating PDF...' : 'Download Report (PDF)'}</span>
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -2882,7 +3078,10 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                         <button
                           key={idx}
                           type="button"
-                          onClick={() => setSelectedProblemIndex(idx)}
+                          onClick={() => {
+                            problemFormDirtyRef.current = false;
+                            setSelectedProblemIndex(idx);
+                          }}
                           className={`p-2.5 rounded-xl border text-center transition-all duration-75 active:scale-95 cursor-pointer ${isSelected
                             ? 'bg-red-600 border-red-500 text-white shadow-lg shadow-red-950/60 font-bold scale-[1.03]'
                             : 'bg-slate-950 border-white/10 text-slate-400 hover:text-white hover:border-white/20'
@@ -2928,7 +3127,10 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                       type="text"
                       required
                       value={problemForm.title}
-                      onChange={(e) => setProblemForm({ ...problemForm, title: e.target.value })}
+                      onChange={(e) => {
+                        problemFormDirtyRef.current = true;
+                        setProblemForm({ ...problemForm, title: e.target.value });
+                      }}
                       placeholder="e.g. Global Cloud Architecture & Resilient Messaging Challenge"
                       className="w-full bg-slate-950 border border-white/10 rounded-xl px-4 py-2.5 text-xs text-white"
                     />
@@ -2942,7 +3144,10 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                       rows="6"
                       required
                       value={problemForm.description}
-                      onChange={(e) => setProblemForm({ ...problemForm, description: e.target.value })}
+                      onChange={(e) => {
+                        problemFormDirtyRef.current = true;
+                        setProblemForm({ ...problemForm, description: e.target.value });
+                      }}
                       placeholder="Enter the detailed description of this problem statement..."
                       className="w-full bg-slate-950 border border-white/10 rounded-xl p-4 text-xs text-white font-sans leading-relaxed"
                     />
@@ -2957,7 +3162,10 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                           min="1"
                           max="50"
                           value={problemForm.max_capacity}
-                          onChange={(e) => setProblemForm({ ...problemForm, max_capacity: e.target.value })}
+                          onChange={(e) => {
+                            problemFormDirtyRef.current = true;
+                            setProblemForm({ ...problemForm, max_capacity: e.target.value });
+                          }}
                           className="w-16 bg-slate-950 border border-white/20 rounded-lg px-2 py-1 text-xs text-white text-center font-bold"
                         />
                       </div>
@@ -2966,7 +3174,10 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                         <input
                           type="checkbox"
                           checked={problemForm.is_published}
-                          onChange={(e) => setProblemForm({ ...problemForm, is_published: e.target.checked })}
+                          onChange={(e) => {
+                            problemFormDirtyRef.current = true;
+                            setProblemForm({ ...problemForm, is_published: e.target.checked });
+                          }}
                           className="w-4 h-4 rounded text-red-600 bg-slate-950 border-white/10"
                         />
                         <span className="text-xs font-race text-slate-300 uppercase">
@@ -2977,10 +3188,20 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
 
                     <button
                       type="submit"
-                      className="px-6 py-2.5 bg-red-600 hover:bg-red-700 text-white font-race font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center space-x-2 shadow-lg shadow-red-950/50"
+                      disabled={savingProblem}
+                      className="px-6 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-race font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center space-x-2 shadow-lg shadow-red-950/50 cursor-pointer"
                     >
-                      <Save className="w-4 h-4" />
-                      <span>Save Problem Statement Specifications</span>
+                      {savingProblem ? (
+                        <>
+                          <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          <span>Saving Specifications...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-4 h-4" />
+                          <span>Save Problem Statement Specifications</span>
+                        </>
+                      )}
                     </button>
                   </div>
                 </form>
@@ -3095,7 +3316,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
         )}
 
         {/* TAB 3: ROUND 3 SELECTION & QUALIFICATION DESK */}
-        {(activeTab === 'qualification' || activeTab === 'elimination' || activeTab === 'teams') && (
+        {(activeTab === 'qualification' || activeTab === 'elimination') && (
           <div className={`racing-card rounded-2xl p-6 sm:p-8 border shadow-2xl space-y-6 ${isLight ? 'border-slate-200 bg-white/95' : 'border-white/10'}`}>
             {/* Header & Context */}
             <div className={`flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6 border-b ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
@@ -5738,6 +5959,259 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                     <>
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>Reset Event Now</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL: ADD NEW TEAM */}
+        {addTeamModalOpen && (
+          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+            <div className="racing-card max-w-xl w-full p-6 sm:p-7 rounded-2xl border border-cyan-500/50 shadow-2xl space-y-5 my-8">
+              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                <div className="flex items-center space-x-3">
+                  <div className="w-10 h-10 rounded-xl bg-cyan-950 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
+                    <UserPlus className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="font-race text-lg sm:text-xl font-black text-white uppercase tracking-wide">
+                      REGISTER NEW TEAM
+                    </h4>
+                    <span className="text-[10px] font-mono-code text-cyan-400 font-bold uppercase tracking-wider block">
+                      Team Roster &amp; Credentials Desk
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAddTeamModalOpen(false)}
+                  className="text-slate-400 hover:text-white p-1"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <form onSubmit={handleCreateTeam} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                      Team ID <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. TM-11"
+                      value={addTeamForm.team_id}
+                      onChange={(e) => setAddTeamForm({ ...addTeamForm, team_id: e.target.value.toUpperCase() })}
+                      className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code uppercase outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                      Team Name <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Apex Pioneers"
+                      value={addTeamForm.team_name}
+                      onChange={(e) => setAddTeamForm({ ...addTeamForm, team_name: e.target.value })}
+                      className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                      Leader Name <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Rahul Sharma"
+                      value={addTeamForm.leader_name}
+                      onChange={(e) => setAddTeamForm({ ...addTeamForm, leader_name: e.target.value })}
+                      className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                      Leader Email <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="e.g. rahul@example.com"
+                      value={addTeamForm.email}
+                      onChange={(e) => setAddTeamForm({ ...addTeamForm, email: e.target.value })}
+                      className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* 3 Team Members */}
+                <div className="p-3.5 rounded-xl bg-slate-950/70 border border-white/10 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-race uppercase text-cyan-400 font-bold">
+                      Team Members (Exactly 3 Members) <span className="text-red-500">*</span>
+                    </span>
+                    <span className="text-[10px] font-mono-code text-slate-400">Required</span>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex items-center space-x-2">
+                      <span className="w-5 h-5 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold flex items-center justify-center shrink-0">1</span>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Member 1 Name"
+                        value={addTeamForm.member1}
+                        onChange={(e) => setAddTeamForm({ ...addTeamForm, member1: e.target.value })}
+                        className="w-full bg-slate-900 border border-white/15 focus:border-cyan-500 rounded-lg px-3 py-1.5 text-xs text-white font-mono-code outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <span className="w-5 h-5 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold flex items-center justify-center shrink-0">2</span>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Member 2 Name"
+                        value={addTeamForm.member2}
+                        onChange={(e) => setAddTeamForm({ ...addTeamForm, member2: e.target.value })}
+                        className="w-full bg-slate-900 border border-white/15 focus:border-cyan-500 rounded-lg px-3 py-1.5 text-xs text-white font-mono-code outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <span className="w-5 h-5 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 text-[10px] font-bold flex items-center justify-center shrink-0">3</span>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Member 3 Name"
+                        value={addTeamForm.member3}
+                        onChange={(e) => setAddTeamForm({ ...addTeamForm, member3: e.target.value })}
+                        className="w-full bg-slate-900 border border-white/15 focus:border-cyan-500 rounded-lg px-3 py-1.5 text-xs text-white font-mono-code outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                      Institution
+                    </label>
+                    <input
+                      type="text"
+                      value={addTeamForm.institution}
+                      onChange={(e) => setAddTeamForm({ ...addTeamForm, institution: e.target.value })}
+                      className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-race text-slate-300 uppercase font-bold mb-1">
+                      Initial Password
+                    </label>
+                    <input
+                      type="text"
+                      value={addTeamForm.password}
+                      onChange={(e) => setAddTeamForm({ ...addTeamForm, password: e.target.value })}
+                      className="w-full bg-slate-950 border border-white/15 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono-code outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-2 flex space-x-3 font-race">
+                  <button
+                    type="button"
+                    disabled={addingTeam}
+                    onClick={() => setAddTeamModalOpen(false)}
+                    className="w-1/2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold uppercase tracking-wider cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={addingTeam}
+                    className="w-1/2 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-red-700 hover:from-red-500 hover:to-red-600 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-red-950/60 cursor-pointer flex items-center justify-center space-x-1.5"
+                  >
+                    {addingTeam ? (
+                      <>
+                        <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        <span>Registering...</span>
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>Register Team</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL: DELETE TEAM CONFIRMATION */}
+        {deleteTeamModalOpen && teamToDelete && (
+          <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+            <div className="racing-card max-w-lg w-full p-6 sm:p-7 rounded-2xl border border-red-600/70 shadow-2xl space-y-4">
+              <div className="flex items-center space-x-3 text-red-500">
+                <div className="w-10 h-10 rounded-xl bg-red-950 border border-red-500/50 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5 text-red-400" />
+                </div>
+                <div>
+                  <h4 className="font-race text-lg sm:text-xl font-black text-white uppercase tracking-wide">
+                    DELETE TEAM PERMANENTLY
+                  </h4>
+                  <span className="text-[10px] font-mono-code text-red-400 font-bold uppercase tracking-wider block">
+                    Permanent Removal Warning
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-red-950/40 border border-red-500/30 text-xs text-slate-200 font-mono-code leading-relaxed space-y-2">
+                <p>
+                  Are you sure you want to delete <strong className="text-white">{teamToDelete.team_name}</strong> (<span className="text-red-400 font-bold">{teamToDelete.team_id}</span>)?
+                </p>
+                <ul className="space-y-1 list-disc list-inside text-slate-300 text-[11px]">
+                  <li>Team profile and login account will be removed immediately.</li>
+                  <li>All submitted files across all rounds will be deleted.</li>
+                  <li>Any problem statement allocation will be revoked and freed.</li>
+                  <li className="text-red-400 font-bold">This action cannot be undone.</li>
+                </ul>
+              </div>
+
+              <div className="pt-3 flex space-x-3 font-race">
+                <button
+                  type="button"
+                  disabled={deletingTeam}
+                  onClick={() => {
+                    setDeleteTeamModalOpen(false);
+                    setTeamToDelete(null);
+                  }}
+                  className="w-1/2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold uppercase tracking-wider cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingTeam}
+                  onClick={handleDeleteTeam}
+                  className="w-1/2 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-red-950/60 cursor-pointer flex items-center justify-center space-x-1.5"
+                >
+                  {deletingTeam ? (
+                    <>
+                      <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Deleting...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete Team</span>
                     </>
                   )}
                 </button>
