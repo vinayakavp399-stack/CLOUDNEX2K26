@@ -136,6 +136,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
 
   // Optimistic locks to prevent stale background fetches from reverting UI (0ms immunity)
   const recentPublishActionRef = useRef({ status: null, timestamp: 0 });
+  const recentCapacityActionRef = useRef({ quota: null, timestamp: 0 });
   const recentQualificationsRef = useRef({}); // { [teamId]: { shouldQualify, timestamp } }
 
   // Selected round for problem editor
@@ -261,10 +262,13 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
         if (Date.now() - recentPublishActionRef.current.timestamp < 4000 && recentPublishActionRef.current.status !== null) {
           stats = { ...stats, is_published: recentPublishActionRef.current.status };
         }
-        setAllocationStats(stats);
-        if (allocRes.value?.max_teams_per_problem) {
+        if (Date.now() - recentCapacityActionRef.current.timestamp < 5000 && recentCapacityActionRef.current.quota !== null) {
+          stats = { ...stats, max_teams_per_problem: recentCapacityActionRef.current.quota };
+          setMaxTeamsInput(recentCapacityActionRef.current.quota);
+        } else if (allocRes.value?.max_teams_per_problem) {
           setMaxTeamsInput(allocRes.value.max_teams_per_problem);
         }
+        setAllocationStats(stats);
         if (allocRes.value?.is_automatic_enabled !== undefined) {
           setAutoAllocEnabled(allocRes.value.is_automatic_enabled);
         }
@@ -504,7 +508,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
         const hasAllocatedTeams = (allocationStats && allocationStats.total_allocated_teams > 0) ||
           (Array.isArray(teams) && teams.some(t => Boolean(t.assigned_problem_id || t.problem_statement_id)));
         if (!hasAllocatedTeams) {
-          setErrorMsg("Cannot start Round 1: Problem statements have not been distributed to teams yet. Please allocate problem statements in the 'Problem Allocation' tab before starting Round 1.");
+          setErrorMsg("Cannot start Round 1: Problem statements have not been distributed to teams yet. Please allocate problem statements in the 'Problem Statements' tab before starting Round 1.");
           return;
         }
       }
@@ -703,7 +707,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
         const hasAllocatedTeams = (allocationStats && allocationStats.total_allocated_teams > 0) ||
           (Array.isArray(teams) && teams.some(t => Boolean(t.assigned_problem_id || t.problem_statement_id)));
         if (!hasAllocatedTeams) {
-          setErrorMsg("Cannot start Round 1: Problem statements have not been distributed to teams yet. Please allocate problem statements in the 'Problem Allocation' tab before starting Round 1.");
+          setErrorMsg("Cannot start Round 1: Problem statements have not been distributed to teams yet. Please allocate problem statements in the 'Problem Statements' tab before starting Round 1.");
           return;
         }
       }
@@ -1349,7 +1353,18 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
       }));
 
       // Directly await backend update to guarantee persistence before any reload
-      const res = await api.admin.updateProblemStatement(pid, updatedFields);
+      let res;
+      try {
+        res = await api.admin.updateProblemStatement(pid, updatedFields);
+      } catch (updateErr) {
+        const newProblemDoc = {
+          problem_id: pid,
+          problem_number: selectedProblemIndex + 1,
+          round_number: 1,
+          ...updatedFields
+        };
+        res = await api.admin.saveProblemStatements([newProblemDoc]);
+      }
       problemFormDirtyRef.current = false;
 
       if (res) {
@@ -1370,6 +1385,60 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
       setErrorMsg(err.message || 'Failed to update problem statement');
     } finally {
       setSavingProblem(false);
+    }
+  };
+
+  const handleAddNewProblem = () => {
+    const newNum = (problemStatements || []).length + 1;
+    const newId = `PS-${String(newNum).padStart(2, '0')}`;
+    const newProblem = {
+      problem_id: newId,
+      problem_number: newNum,
+      round_number: 1,
+      title: `Problem Statement ${newNum}`,
+      tagline: 'High-performance cloud architecture & distributed telemetry engineering',
+      scenario: 'Enter detailed Grand Prix engineering scenario here...',
+      description: 'Enter detailed Grand Prix engineering scenario here...',
+      functional_requirements: [
+        'High-concurrency microservices architecture with real-time stream processing.',
+        'Zero-downtime failover and automated disaster recovery.'
+      ],
+      technical_constraints: [
+        'Strict p99 latency < 50ms under peak ingestion.',
+        'Cost-controlled cloud infrastructure.'
+      ],
+      deliverables: [
+        'System Architecture & Telemetry Pipeline Diagram.',
+        'Implementation codebase or containerized deployment.',
+        'Technical verification and benchmark demonstration.'
+      ],
+      max_capacity: Number(maxTeamsInput) || 5,
+      is_published: true
+    };
+    setProblemStatements(prev => [...(prev || []), newProblem]);
+    setSelectedProblemIndex((problemStatements || []).length);
+    problemFormDirtyRef.current = true;
+    setProblemForm({
+      problem_id: newId,
+      problem_number: newNum,
+      title: newProblem.title,
+      description: newProblem.description,
+      max_capacity: newProblem.max_capacity,
+      is_published: true
+    });
+    setSuccessMsg(`Drafted ${newId}. Edit specifications below and click 'Save Changes'.`);
+  };
+
+  const handleDeleteProblem = async (problemId) => {
+    if (!window.confirm(`Are you sure you want to delete problem statement ${problemId}?`)) return;
+    try {
+      setErrorMsg('');
+      await api.admin.deleteProblemStatement(problemId);
+      setSuccessMsg(`Problem statement ${problemId} deleted successfully.`);
+      setSelectedProblemIndex(0);
+      await loadData(true);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to delete problem statement');
     }
   };
 
@@ -1600,18 +1669,22 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
     try {
       const num = Number(val);
       if (isNaN(num) || num < 1) return;
+      recentCapacityActionRef.current = { quota: num, timestamp: Date.now() };
       setMaxTeamsInput(num);
       setAllocationStats(prev => prev ? ({ ...prev, max_teams_per_problem: num }) : prev);
       setSuccessMsg(`Configured maximum capacity to ${num} teams per problem.`);
 
-      api.admin.updateAllocationConfig({ max_teams_per_problem: num })
-        .then(() => scheduleLoadData(400))
-        .catch(err => {
-          setErrorMsg(err.message || 'Failed to update capacity');
-          loadData(true);
-        });
+      const res = await api.admin.updateAllocationConfig({ max_teams_per_problem: num });
+      if (res && res.max_teams_per_problem) {
+        recentCapacityActionRef.current = { quota: res.max_teams_per_problem, timestamp: Date.now() };
+        setMaxTeamsInput(res.max_teams_per_problem);
+        setAllocationStats(prev => prev ? ({ ...prev, max_teams_per_problem: res.max_teams_per_problem }) : prev);
+      }
+      await loadData(true);
     } catch (err) {
+      recentCapacityActionRef.current = { quota: null, timestamp: 0 };
       setErrorMsg(err.message || 'Failed to update capacity');
+      loadData(true);
     }
   };
 
@@ -2170,7 +2243,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
             }`}
           >
             <Shuffle className={`w-4 h-4 ${activeTab === 'problems' ? 'text-white' : 'text-red-500'}`} />
-            <span>Problem Allocation &amp; 10 PS Pool</span>
+            <span>Problem Statements</span>
           </button>
 
           <button
@@ -2792,10 +2865,10 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                     <span>F1 RACE CONTROL • PROBLEM ALLOCATION ENGINE</span>
                   </div>
                   <h3 className="font-race text-xl sm:text-2xl font-black text-white">
-                    10 COMPETITION PROBLEM STATEMENTS &amp; GRID ALLOCATION
+                    {problemStatements?.length || 15} COMPETITION PROBLEM STATEMENTS &amp; GRID ALLOCATION
                   </h3>
                   <p className="text-xs text-slate-400 font-mono-code mt-1 max-w-3xl">
-                    Balanced, randomized server-side allocation across the 10 official problem statements. Ensures consecutive teams receive distinct challenges with fair capacity distribution.
+                    Balanced, randomized server-side allocation across the {problemStatements?.length || 15} official problem statements. Ensures consecutive teams receive distinct challenges with fair capacity distribution.
                   </p>
                 </div>
 
@@ -2858,56 +2931,106 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                 <div className="p-4 rounded-xl bg-slate-950/80 border border-white/5">
                   <span className="text-[11px] font-race text-slate-400 uppercase block">Grid Capacity</span>
                   <strong className="text-xl sm:text-2xl font-race font-bold text-cyan-400 mt-1 block">
-                    {allocationStats?.total_capacity ?? (10 * maxTeamsInput)} Slots
+                    {allocationStats?.total_capacity ?? (((problemStatements?.length || 15) * maxTeamsInput))} Slots
                   </strong>
                   <span className="text-[10px] font-mono-code text-cyan-500/80">
-                    {maxTeamsInput} Teams / Problem Statement
+                    {maxTeamsInput} {Number(maxTeamsInput) === 1 ? 'Team / Problem (1:1 Unique)' : 'Teams / Problem Statement'}
                   </span>
                 </div>
               </div>
 
-              {/* Action Toolbar */}
-              <div className="mt-6 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
-                {/* Left Controls: Configuration */}
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex items-center space-x-2 bg-slate-950 px-3 py-1.5 rounded-xl border border-white/10 text-xs font-mono-code">
-                    <span className="text-slate-400">Max Teams / Problem:</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="50"
-                      value={maxTeamsInput}
-                      onChange={(e) => setMaxTeamsInput(e.target.value)}
-                      className="w-14 bg-slate-900 border border-white/20 rounded px-2 py-0.5 text-center text-white font-bold"
-                    />
-                    <button
-                      onClick={() => handleUpdateCapacity(maxTeamsInput)}
-                      className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded text-[11px]"
-                    >
-                      Set
-                    </button>
+              {/* Capacity Quota Setting: How many teams get 1 problem statement */}
+              <div className="mt-6 pt-6 border-t border-white/10 space-y-4">
+                <div className="p-4 sm:p-5 rounded-2xl bg-slate-950/90 border border-cyan-500/30 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-lg shadow-black/40">
+                  <div className="space-y-1">
+                    <div className="flex items-center space-x-2.5">
+                      <Layers className="w-5 h-5 text-cyan-400" />
+                      <span className="text-xs sm:text-sm font-race text-white uppercase tracking-wider font-bold">
+                        Teams Per Problem Statement (Capacity Quota)
+                      </span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-cyan-950 border border-cyan-500/50 text-xs font-mono-code text-cyan-300 font-bold">
+                        {maxTeamsInput} {Number(maxTeamsInput) === 1 ? 'Team / PS (1:1 Unique)' : 'Teams / PS'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400 font-sans leading-relaxed">
+                      Configure how many teams can receive the same problem statement. Select <strong className="text-cyan-300">1 (Unique 1:1)</strong> for exclusive 1 team per problem statement, or select your desired quota.
+                    </p>
                   </div>
 
-                  <label className="flex items-center space-x-2 bg-slate-950 px-3 py-2 rounded-xl border border-white/10 text-xs font-race uppercase cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={autoAllocEnabled}
-                      onChange={(e) => handleToggleAutoAlloc(e.target.checked)}
-                      className="w-4 h-4 rounded text-red-600 bg-slate-900 border-white/20"
-                    />
-                    <span className="text-slate-300 text-[11px]">Enable Automatic Allocation</span>
-                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[1, 2, 3, 4, 5].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => handleUpdateCapacity(preset)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-mono-code font-bold transition-all duration-150 cursor-pointer ${
+                          Number(maxTeamsInput) === preset
+                            ? 'bg-cyan-500 text-black shadow-lg shadow-cyan-500/30 font-black scale-105'
+                            : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-white/10 hover:border-cyan-500/40'
+                        }`}
+                      >
+                        {preset === 1 ? '1 (Unique 1:1)' : `${preset} Teams`}
+                      </button>
+                    ))}
 
+                    <div className="flex items-center space-x-1.5 bg-slate-900 border border-white/15 px-3 py-1.5 rounded-xl">
+                      <span className="text-[11px] text-slate-400 font-mono-code uppercase">Custom:</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="50"
+                        value={maxTeamsInput}
+                        onChange={(e) => setMaxTeamsInput(e.target.value)}
+                        className="w-12 bg-transparent text-center text-xs font-bold text-white focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateCapacity(maxTeamsInput)}
+                        className="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-[10px] font-race font-bold uppercase tracking-wider transition-all cursor-pointer shadow"
+                      >
+                        Set
+                      </button>
+                    </div>
+
+                    <label className="flex items-center space-x-2 bg-slate-900/90 px-3 py-2 rounded-xl border border-white/10 text-xs font-race uppercase cursor-pointer ml-auto sm:ml-0">
+                      <input
+                        type="checkbox"
+                        checked={autoAllocEnabled}
+                        onChange={(e) => handleToggleAutoAlloc(e.target.checked)}
+                        className="w-4 h-4 rounded text-red-600 bg-slate-950 border-white/20"
+                      />
+                      <span className="text-slate-300 text-[11px]">Auto Balance</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Capacity Notice */}
+                {allocationStats?.eligible_teams > ((problemStatements?.length || 15) * Number(maxTeamsInput)) && (
+                  <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-300 text-xs flex items-center space-x-2.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
+                    <span>
+                      <strong>Capacity Notice:</strong> {allocationStats?.eligible_teams} eligible teams registered, exceeding total pool capacity of {(problemStatements?.length || 15) * Number(maxTeamsInput)} slots ({problemStatements?.length || 15} problem statements × {maxTeamsInput} teams). Increase teams per problem to at least <strong>{Math.ceil(allocationStats.eligible_teams / (problemStatements?.length || 15))}</strong> before generating allocation.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Action Toolbar */}
+              <div className="mt-4 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-mono-code text-slate-400">
+                    Engine Status: <strong className="text-emerald-400">{problemStatements?.length || 15} Problem Statements Loaded</strong>
+                  </span>
                 </div>
 
                 {/* Right Controls: Engine Action Buttons */}
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     onClick={() => setUploadModalOpen(true)}
-                    className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-300 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all"
+                    className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-white/10 text-slate-300 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all cursor-pointer"
                   >
                     <Upload className="w-4 h-4" />
-                    <span>Upload 10 Problems JSON</span>
+                    <span>Upload Problems JSON</span>
                   </button>
 
                   {allocationStats?.is_finalized ? (
@@ -3097,30 +3220,41 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
               </button>
             </div>
 
-            {/* SUB-VIEW 1: 10 PROBLEM STATEMENTS STUDIO */}
+            {/* SUB-VIEW 1: PROBLEM STATEMENTS STUDIO (10 TO 15+ PROBLEMS) */}
             {allocationSubTab === 'studio' && (
               <div className="racing-card rounded-2xl p-6 sm:p-8 border border-white/10 shadow-2xl space-y-6">
-                {/* 10 Problem Selector Pills */}
+                {/* Problem Selector Pills */}
                 <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-race text-slate-300 uppercase font-bold">
-                      Select Problem Statement (Pool of 10)
-                    </span>
-                    <span className="text-xs font-mono-code text-cyan-400">
-                      Problem {selectedProblemIndex + 1} of 10 Selected
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div className="flex items-center space-x-2">
+                      <span className="text-xs font-race text-slate-300 uppercase font-bold">
+                        Select Problem Statement (Pool of {problemStatements?.length || 15})
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-red-950/80 border border-red-500/40 text-[10px] font-mono-code text-red-400 font-bold">
+                        Problem {selectedProblemIndex + 1} of {problemStatements?.length || 15} Selected
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleAddNewProblem}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-1.5 transition-all shadow-md shadow-emerald-950/50 cursor-pointer"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />
+                      <span>+ Add Problem Statement</span>
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2">
-                    {Array.from({ length: 10 }).map((_, idx) => {
-                      const prob = problemStatements[idx];
+                  <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-5 lg:grid-cols-8 xl:grid-cols-15 gap-2">
+                    {(problemStatements && problemStatements.length > 0 ? problemStatements : Array.from({ length: 15 })).map((prob, idx) => {
                       const assignedCount = prob?.assigned_teams_count || 0;
                       const cap = prob?.max_capacity || maxTeamsInput || 5;
                       const isSelected = selectedProblemIndex === idx;
+                      const pid = prob?.problem_id || `PS-${String(idx + 1).padStart(2, '0')}`;
 
                       return (
                         <button
-                          key={idx}
+                          key={prob?.problem_id || idx}
                           type="button"
                           onClick={() => {
                             problemFormDirtyRef.current = false;
@@ -3132,7 +3266,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                             }`}
                         >
                           <div className="text-[11px] font-race font-bold">
-                            PS-{String(idx + 1).padStart(2, '0')}
+                            {pid}
                           </div>
                           <div className="text-[10px] font-mono-code mt-0.5 opacity-80">
                             {assignedCount}/{cap}
@@ -3145,7 +3279,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
 
                 {/* Form to Edit Selected Problem Statement */}
                 <form onSubmit={handleSaveProblem} className="space-y-4 pt-4 border-t border-white/10">
-                  <div className="flex items-center justify-between pb-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
                     <div className="flex items-center space-x-2">
                       <span className="px-2.5 py-1 rounded bg-red-950/80 border border-red-600/50 text-xs font-mono-code font-bold text-red-300 uppercase">
                         {problemForm.problem_id || `PS-${String(selectedProblemIndex + 1).padStart(2, '0')}`}
@@ -3155,11 +3289,25 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                       </span>
                     </div>
 
-                    <div className="flex items-center space-x-2 text-xs font-mono-code text-cyan-400">
-                      <span>Assigned Teams:</span>
-                      <strong className="text-white font-bold">
-                        {problemStatements[selectedProblemIndex]?.assigned_teams_count || 0} / {problemForm.max_capacity || maxTeamsInput}
-                      </strong>
+                    <div className="flex items-center space-x-4">
+                      <div className="flex items-center space-x-2 text-xs font-mono-code text-cyan-400">
+                        <span>Assigned Teams:</span>
+                        <strong className="text-white font-bold">
+                          {problemStatements[selectedProblemIndex]?.assigned_teams_count || 0} / {problemForm.max_capacity || maxTeamsInput}
+                        </strong>
+                      </div>
+
+                      {problemStatements && problemStatements.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteProblem(problemForm.problem_id || `PS-${String(selectedProblemIndex + 1).padStart(2, '0')}`)}
+                          className="px-2.5 py-1 rounded-lg bg-red-950/60 hover:bg-red-900 border border-red-500/40 text-red-300 text-[11px] font-race uppercase flex items-center space-x-1 cursor-pointer transition-all"
+                          title="Delete this problem statement"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                          <span>Delete</span>
+                        </button>
+                      )}
                     </div>
                   </div>
 

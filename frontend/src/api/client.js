@@ -320,6 +320,11 @@ export const api = {
         body: JSON.stringify(problemData)
       });
     },
+    deleteProblemStatement: async (problemId) => {
+      return request(`/admin/problem-statements/${encodeURIComponent(problemId)}`, {
+        method: 'DELETE'
+      });
+    },
     syncGoogleScript: async (url = null) => {
       let endpoint = '/integrations/google-script/sync';
       if (url) endpoint += `?url=${encodeURIComponent(url)}`;

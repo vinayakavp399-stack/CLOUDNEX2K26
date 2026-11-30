@@ -90,6 +90,294 @@ var DEFAULT_PROBLEMS = [
       "Interactive alert dashboard showing real-time sensor anomaly scores",
       "Performance evaluation report with precision/recall metrics"
     ]
+  },
+  {
+    problem_id: "PS-04",
+    problem_number: 4,
+    title: "Autonomous Aerodynamic Simulation & Cloud HPC Grid",
+    tagline: "Elastic cloud compute grid orchestrating high-performance Computational Fluid Dynamics (CFD).",
+    scenario: "Between practice sessions, aerodynamicists run massive 3D mesh simulations (500 million mesh cells) to optimize front-wing downforce and drag coefficients. Architect an on-demand HPC cloud cluster with spot-instance orchestration, automatic node provisioning, GPU acceleration, and cost-controlled autoscaling.",
+    functional_requirements: [
+      "On-demand HPC cluster scheduling massively parallel CFD batch jobs across spot instances.",
+      "Distributed shared parallel file system (Lustre / EFS) maintaining > 2GB/sec throughput.",
+      "Automated spot interruption handler checkpointing solver state to object storage.",
+      "Web portal allowing trackside aero engineers to submit, monitor, and visualize simulation results."
+    ],
+    technical_constraints: [
+      "Job completion window must be under 45 minutes per iteration.",
+      "Spot instance interruption recovery time < 60 seconds with zero simulation state loss.",
+      "Strict cost governor capping batch compute spend at $300 per Grand Prix weekend."
+    ],
+    deliverables: [
+      "HPC Cloud Infrastructure Architecture Diagram.",
+      "Spot Instance Orchestration & Fault-Tolerant Checkpointing Workflow.",
+      "Storage Throughput & IOPS Benchmark Plan.",
+      "Cloud Cost & FinOps Governance Breakdown."
+    ]
+  },
+  {
+    problem_id: "PS-05",
+    problem_number: 5,
+    title: "Zero-Trust Pit Lane Edge Security & Telemetry Encryption Mesh",
+    tagline: "Military-grade mTLS service mesh, secret rotation, and anti-espionage cloud perimeter defenses.",
+    scenario: "Formula 1 telemetry is top-secret intellectual property targeted by industrial espionage and unauthorized radio sniffing. Implement a comprehensive Zero-Trust architecture featuring Envoy/Istio service mesh, automated mTLS key rotation via HashiCorp Vault / AWS KMS, and cryptographic hardware tokens for pit-wall race engineering terminals.",
+    functional_requirements: [
+      "Service-to-service mutual TLS (mTLS) with automated 60-minute cryptographic certificate rotation.",
+      "Hardware-backed multi-factor biometric authentication for pit-wall strategist consoles.",
+      "Real-time intrusion detection system (IDS) analyzing anomalous telemetry packet payloads.",
+      "Air-gapped telemetry isolation zone separating public broadcast feeds from raw telemetry."
+    ],
+    technical_constraints: [
+      "Encryption and decryption overhead must add < 2ms latency to telemetry packet processing.",
+      "FIPS 140-3 Level 3 compliance for all cryptographic key storage.",
+      "Zero disruption to live streaming telemetry during automatic certificate rotation cycles."
+    ],
+    deliverables: [
+      "Zero-Trust Architecture Diagram (VPCs, Envoy sidecars, CA hierarchy, security zones).",
+      "Automated Certificate & Key Rotation Workflow Specification.",
+      "Threat Model (STRIDE) & Anti-Espionage Mitigation Matrix.",
+      "Cryptographic Performance Benchmark & Latency Impact Report."
+    ]
+  },
+  {
+    problem_id: "PS-06",
+    problem_number: 6,
+    title: "Autonomous Pit-Stop Telemetry & Predictive Component Failure Engine",
+    tagline: "High-frequency edge AI detecting gearbox degradation, brake glaze, and hydraulic micro-leaks.",
+    scenario: "Brake temperatures during deceleration from 340 km/h spike past 1,000°C. A single hydraulic micro-leak or gearbox bearing failure will cause catastrophic retirement. Build an edge AI inference engine running directly on pit-wall edge servers that ingests 100Hz vibration, acoustic, and thermal sensor data to predict mechanical failure 3 laps before it happens.",
+    functional_requirements: [
+      "Ingest high-frequency sensor streams (vibration, acoustics, hydraulics) via edge gateway.",
+      "Real-time machine learning inference detecting anomalies against baseline digital twin models.",
+      "Predictive Remaining Useful Life (RUL) score for gearbox bearings, brake pads, and MGU-K.",
+      "Automated radio priority dispatch signaling pit-wall engineers to box the car."
+    ],
+    technical_constraints: [
+      "Edge inference execution latency must remain under 10ms per sensor sample window.",
+      "Model must operate reliably in disconnected edge mode during satellite link degradation.",
+      "Low false-alarm rate (< 0.5%) to prevent unnecessary and race-losing pit stops."
+    ],
+    deliverables: [
+      "Edge AI & Sensor Ingestion Architecture Diagram.",
+      "Digital Twin State Estimation & Time-Series Anomaly Detection Pipeline.",
+      "Edge-to-Cloud Model Retraining & Weight Synchronization Strategy.",
+      "Failure Prediction Horizon & Accuracy Benchmark Documentation."
+    ]
+  },
+  {
+    problem_id: "PS-07",
+    problem_number: 7,
+    title: "Live 4K Ultra-HD Onboard Video Streaming & Edge CDN Fabric",
+    tagline: "Low-latency HLS/WebRTC video distribution to 50M concurrent global spectators.",
+    scenario: "Stream 20 simultaneous 4K 60fps cockpit onboard cameras with sub-second glass-to-glass latency to millions of viewers. Architect a distributed edge transcoding and CDN routing mesh leveraging Cloudflare Workers / CloudFront, dynamic bitrate adaptation, and multi-camera synchronized playback.",
+    functional_requirements: [
+      "Ingest 20 uncompressed 4K 60fps camera feeds from wireless trackside receivers.",
+      "Real-time edge transcoding into multi-bitrate HLS / Low-Latency CMAF / WebRTC streams.",
+      "Dynamic geo-routed edge caching with automated origin shielding and cache collapse.",
+      "Synchronized multi-camera audio/video alignment with vehicle live telemetry overlays."
+    ],
+    technical_constraints: [
+      "Glass-to-glass latency must be under 800ms globally for WebRTC interactive streams.",
+      "Bandwidth optimization: adaptive bitrate scaling from 1.5 Mbps (mobile) to 25 Mbps (4K).",
+      "99.999% stream availability during peak 50M spectator concurrency bursts."
+    ],
+    deliverables: [
+      "Live Video Streaming & Edge CDN Topology Diagram.",
+      "Low-Latency Transcoding & Origin Shielding Pipeline Specification.",
+      "Telemetry-to-Video Synchronization Protocol.",
+      "CDN Edge Cache Hit Ratio & Cost Optimization Strategy."
+    ]
+  },
+  {
+    problem_id: "PS-08",
+    problem_number: 8,
+    title: "Sustainable Cloud FinOps & Dynamic Green Compute Autoscaler",
+    tagline: "Carbon-aware cloud workload placement with automated cost governor keeping sprint spend below $500.",
+    scenario: "In alignment with the FIA Net Zero Carbon by 2030 directive, all cloud engineering workloads must automatically track carbon intensity and schedule heavy batch processing in regions powered by renewable energy, while enforcing strict budget circuit breakers under $500/month.",
+    functional_requirements: [
+      "Carbon-aware scheduler querying live regional grid carbon intensity APIs (e.g. WattTime / Electricity Maps).",
+      "Dynamic workload migration dispatching CFD batch processing to regions with highest green energy mix.",
+      "Real-time FinOps dashboard attributing cloud spend per car, per aerodynamic update, and per race.",
+      "Automated budget circuit breakers triggering aggressive downscaling when spend velocity exceeds target."
+    ],
+    technical_constraints: [
+      "CFD batch completion deadlines must be preserved while prioritizing green energy windows.",
+      "Multi-cloud telemetry ingestion (AWS, GCP, Azure) normalized into single FinOps data schema.",
+      "Zero unbudgeted cost overruns: hard automated shutdown of non-essential clusters."
+    ],
+    deliverables: [
+      "Carbon-Aware Cloud Architecture & FinOps Governance Topology.",
+      "Dynamic Workload Migration & Regional Green Dispatch Algorithm.",
+      "Multi-Cloud Cost Attribution Schema & Real-Time Alerting Model.",
+      "Sustainability Audit & Carbon Footprint Calculation Report."
+    ]
+  },
+  {
+    problem_id: "PS-09",
+    problem_number: 9,
+    title: "AI-Driven Tire Degradation & Weather Predictive Microservices",
+    tagline: "MLOps pipeline serving real-time micro-climate rain radar and Pirelli compound degradation models.",
+    scenario: "Track conditions change by the minute as rain clouds approach Turn 4. Build an automated MLOps inference pipeline serving sub-second tire degradation curves and rain radar probability forecasts directly to live race telemetry dashboards with continuous model drift monitoring.",
+    functional_requirements: [
+      "Feature store (Feast / Hopsworks) ingesting asphalt temperature, car cornering G-force, and lap telemetry.",
+      "Low-latency model serving cluster (Triton / TorchServe) delivering sub-20ms inference responses.",
+      "Automated continuous training pipeline triggered when model drift exceeds 5% error margin.",
+      "Ensemble model predicting tire degradation percentage and rain arrival countdown by track sector."
+    ],
+    technical_constraints: [
+      "P99 model inference latency must be under 20ms under 5,000 queries per second.",
+      "Model redeployment must occur with zero downtime via canary rollout or shadow routing.",
+      "Strict model reproducibility and lineage tracking (MLflow / DVC)."
+    ],
+    deliverables: [
+      "MLOps Architecture Diagram (Feature Store, Training Pipeline, Inference Cluster).",
+      "Real-Time Feature Engineering & Drift Monitoring Specification.",
+      "Zero-Downtime Model Deployment & Canary Strategy Document.",
+      "Inference Latency & Model Accuracy Benchmark Report."
+    ]
+  },
+  {
+    problem_id: "PS-10",
+    problem_number: 10,
+    title: "Grand Prix Ticket Rush: DDoS-Resilient Serverless Microservices",
+    tagline: "Ultra-scalable serverless booking fabric handling 1M transactions/sec with zero double-booking.",
+    scenario: "Over 500,000 fans rush to book Grand Prix grandstand seats within 90 seconds of release. Design a serverless, event-driven ticketing architecture with distributed locking, Redis token bucket rate limiters, optimistic concurrency control, and bot-mitigating Web Application Firewalls.",
+    functional_requirements: [
+      "Serverless event-driven architecture (AWS Lambda / Cloud Run / EventBridge) scaling instantaneously to 100k RPS.",
+      "Distributed lock manager (Redlock / DynamoDB conditional writes) guaranteeing zero seat overbooking.",
+      "Virtual waiting room queueing system (FIFO) regulating incoming checkouts without crashing backends.",
+      "Anti-bot WAF layer enforcing rate-limits, Proof-of-Work puzzles, and IP reputation scores."
+    ],
+    technical_constraints: [
+      "Zero double-bookings permitted under extreme race conditions (ACID guarantees).",
+      "Checkout process latency must remain < 150ms even during peak 100,000 RPS burst.",
+      "Cost optimization: Idle cost must be zero when ticket rush concludes."
+    ],
+    deliverables: [
+      "Serverless High-Concurrency Architecture Diagram.",
+      "Distributed Locking & Concurrency Control Specification.",
+      "Virtual Waiting Room & Anti-Bot Defense Topology.",
+      "Stress-Testing Methodology & Idempotency Verification Plan."
+    ]
+  },
+  {
+    problem_id: "PS-11",
+    problem_number: 11,
+    title: "Autonomous Pit-Stop Computer Vision & Pneumatic Telemetry Edge Mesh",
+    tagline: "Edge AI computer vision and sensor telemetry synchronizing sub-2.0s pit stop wheel-gun torque validation.",
+    scenario: "In Formula 1, pit stops are won or lost in milliseconds. A loose wheel nut causes catastrophic retirements. Teams deploy 240fps high-speed cameras above the pit box and IoT pressure sensors on wheel-guns. Build an ultra-low latency edge cloud architecture that synchronizes wheel nut seating validation, detects cross-threading anomalies, and triggers the automated driver release green-light safely in under 1.8 seconds.",
+    functional_requirements: [
+      "Ingest 240fps multi-angle camera streams and pneumatic torque telemetry at the trackside edge node.",
+      "Real-time object detection and pose estimation confirming 4 wheels fitted and locked.",
+      "Automated driver traffic light control with hardware failsafe circuit breaker.",
+      "Low-bandwidth asynchronous replication of pit metrics to global engineering headquarters."
+    ],
+    technical_constraints: [
+      "Total edge decision latency must be under 35 milliseconds to authorize pit release.",
+      "Zero internet connectivity tolerance: edge cluster must function entirely disconnected from public cloud.",
+      "Harsh RF environment tolerance: robust against radio interference and pit lane vibration."
+    ],
+    deliverables: [
+      "Edge Architecture & Real-Time Computer Vision Pipeline Diagram.",
+      "Torque Sensor Telemetry & Safety-Critical Interlock Specification.",
+      "Disconnection-Tolerant Local Storage & Cloud Sync Protocol.",
+      "Latency Budget & Failure-Mode Analysis Report."
+    ]
+  },
+  {
+    problem_id: "PS-12",
+    problem_number: 12,
+    title: "Grand Prix Global Supply Chain & Budget-Cap Asset Tracking ERP",
+    tagline: "Event-driven microservices tracking 50,000 serialized race components across 24 countries under FIA cost-cap rules.",
+    scenario: "With 24 global Grands Prix spanning Melbourne to Las Vegas, teams transport sea freight, air cargo, and chassis components across international borders under strict FIA Cost Cap auditing ($135M annual limit). Design a real-time event-driven supply chain ERP that tracks serialized component mileage, forecasts customs clearance delays, triggers automated emergency parts manufacturing, and maintains cryptographic audit trails for FIA financial compliance.",
+    functional_requirements: [
+      "Event-driven component lifecycle tracker recording stress-hours and mileage for 50,000 serialized parts.",
+      "Predictive air/sea freight logistics optimizer with customs delay anomaly detection.",
+      "Automated cost-cap ledger verifying each replacement part against team expenditure limits.",
+      "Immutable audit trail (QDB / cryptographically hashed ledger) for FIA financial scrutiny."
+    ],
+    technical_constraints: [
+      "Global asset lookup across 5 continents with p95 response time < 80ms.",
+      "Strict financial data isolation and role-based access control (RBAC).",
+      "Zero component history tampering guarantee via cryptographic block hashing."
+    ],
+    deliverables: [
+      "Global Supply Chain & ERP Microservices Architecture Diagram.",
+      "Component Lifecycle & Event-Driven State Machine Schema.",
+      "Cost-Cap Compliance & Audit Ledger Specification.",
+      "Logistics Routing & Predictive Delay Mitigation Plan."
+    ]
+  },
+  {
+    problem_id: "PS-13",
+    problem_number: 13,
+    title: "FIA Race Steward AI Video Analytics & Track-Limit Infringement Engine",
+    tagline: "Automated track boundary infringement detection and incident classification in under 500ms.",
+    scenario: "During intense qualifying laps, 20 cars cross track boundaries by millimeters across 18 corners. Human stewards cannot manually verify 1,200 corner crossings per hour in real time. Design a cloud AI video analytics pipeline that analyzes 4K 60fps trackside cameras, automatically flags 4-wheel over-the-white-line violations, and generates timestamped evidence packages with telemetry overlays directly to the Chief Steward's console.",
+    functional_requirements: [
+      "Process multi-camera 4K video feeds with AI edge segmentation detecting track boundary breaches.",
+      "Synchronize video frames with vehicle GPS and onboard transponder telemetry down to 10ms accuracy.",
+      "Automated incident packaging: clip generation, telemetry graph overlay, and steward docket creation.",
+      "Real-time Steward dashboard with single-click penalty confirmation and driver notification broadcast."
+    ],
+    technical_constraints: [
+      "End-to-end processing latency from corner exit to steward notification must be < 500ms.",
+      "False positive rate must be < 0.1% to prevent unfair sporting penalties.",
+      "Secure legal video evidence storage with 10-year retention policy compliance."
+    ],
+    deliverables: [
+      "Video Stream Processing & AI Detection Pipeline Diagram.",
+      "Video-to-Telemetry Monotonic Clock Synchronization Architecture.",
+      "Steward Incident Console UI/UX Workflow Specification.",
+      "Accuracy Validation & Edge-Case Benchmark Framework."
+    ]
+  },
+  {
+    problem_id: "PS-14",
+    problem_number: 14,
+    title: "Connected Cockpit Biometrics & Driver Cognitive Fatigue Telemetry",
+    tagline: "HIPAA/GDPR-compliant IoT biometric stream monitoring driver heart rate, G-force strain, and thermal stress.",
+    scenario: "In extreme races like the Qatar and Singapore Grands Prix, cockpit temperatures exceed 50°C and drivers experience sustained 5G lateral forces, risking dehydration and cognitive collapse. Design a medical-grade IoT biometric telemetry architecture that continuously streams driver physiological metrics (ECG, skin temperature, core hydration, breathing rate) through the cockpit wireless gateway to the medical car and team doctor while strictly isolating health records.",
+    functional_requirements: [
+      "Ingest real-time biometric IoT sensor streams from driver race suits and cockpit telemetry units.",
+      "Edge anomaly detection alerting trackside doctors to heat exhaustion, arrhythmia, or abnormal spikes.",
+      "Strict cryptographic isolation between performance telemetry (shared with engineers) and medical telemetry (doctors only).",
+      "Automated Medical Car crash dispatch trigger when vehicle G-sensor registers impact exceeding 15G."
+    ],
+    technical_constraints: [
+      "Biometric transmission must be encrypted with end-to-end zero-knowledge encryption.",
+      "Full compliance with HIPAA, GDPR, and medical device streaming standards.",
+      "Ultra-low power edge transmission protocol maximizing biometric battery life for 3+ hours."
+    ],
+    deliverables: [
+      "Medical IoT Stream & Dual-Tier Telemetry Architecture Diagram.",
+      "Security & Cryptographic Data Isolation Specification (Doctors vs Engineers).",
+      "Biometric Anomaly Detection & Emergency Dispatch State Machine.",
+      "Regulatory Compliance & Data Privacy Governance Blueprint."
+    ]
+  },
+  {
+    problem_id: "PS-15",
+    problem_number: 15,
+    title: "Grand Prix Hybrid Energy Recovery (ERS-K / ERS-H) Predictive Cloud Optimizer",
+    tagline: "Thermodynamic battery simulation optimizing 120kW MGU-K harvesting and overtake boost per sector.",
+    scenario: "Formula 1 hybrid power units generate 120kW of electrical boost from the Kinetic (MGU-K) and Heat (MGU-H) energy recovery systems. However, battery capacity is capped at 4MJ per lap by FIA technical regulations. Design a cloud simulation and optimization engine that models track topography, headwind resistance, and braking zones to compute the optimal harvesting and deployment curve for every sector, predicting overtake opportunities with maximum battery efficiency.",
+    functional_requirements: [
+      "Cloud simulation cluster modeling vehicle thermodynamics, kinetic recovery zones, and battery State of Charge (SoC).",
+      "Real-time lap energy optimizer computing optimal MGU-K deployment maps under varying track conditions.",
+      "Competitor energy reserve estimator analyzing competitor acceleration deltas to predict overtake vulnerability.",
+      "Pit-wall strategist dashboard displaying real-time battery energy reserves and recommended boost modes."
+    ],
+    technical_constraints: [
+      "Simulation optimization cycle must complete in < 250ms per sector to update steering wheel engine maps.",
+      "Strict adherence to FIA 4MJ lap deployment limits in all mathematical models.",
+      "High-throughput parallel simulation handling 1,000 scenario permutations per second."
+    ],
+    deliverables: [
+      "Energy Simulation & High-Performance Cloud Architecture Diagram.",
+      "Dynamic Energy Harvesting & Deployment Optimization Algorithm Spec.",
+      "Competitor Energy Depletion Estimation Model Overview.",
+      "Real-Time Pit-Wall Power Unit Dashboard Mockup & Telemetry Flow."
+    ]
   }
 ];
 

@@ -1670,7 +1670,7 @@ async def get_audit_logs(limit: int = Query(50), current_admin: dict = Depends(g
 @router.get("/allocation/config")
 async def get_allocation_config(current_admin: dict = Depends(get_current_admin)):
     config_col = db_manager.get_collection("allocation_config")
-    cfg = config_col.find_one({"_id": "global_allocation_config"})
+    cfg = config_col.find_one({"_id": "global_allocation_config"}) or config_col.find_one({})
     if not cfg:
         cfg = {
             "_id": "global_allocation_config",
@@ -1690,8 +1690,9 @@ async def get_allocation_config(current_admin: dict = Depends(get_current_admin)
 async def update_allocation_config(payload: AllocationConfigUpdate, current_admin: dict = Depends(get_current_admin)):
     config_col = db_manager.get_collection("allocation_config")
     audit_col = db_manager.get_collection("audit_logs")
+    problems_col = db_manager.get_collection("problem_statements")
 
-    cfg = config_col.find_one({"_id": "global_allocation_config"})
+    cfg = config_col.find_one({"_id": "global_allocation_config"}) or config_col.find_one({})
     if not cfg:
         cfg = {
             "_id": "global_allocation_config",
@@ -1700,15 +1701,20 @@ async def update_allocation_config(payload: AllocationConfigUpdate, current_admi
             "allocation_deadline": None,
             "is_finalized": False,
             "batch_id": None,
-            "last_allocated_at": None
+            "last_allocated_at": None,
+            "updated_at": datetime.utcnow().isoformat()
         }
         config_col.insert_one(cfg)
 
+    target_id = cfg.get("_id", "global_allocation_config")
     update_data = {}
     if payload.max_teams_per_problem is not None:
         if payload.max_teams_per_problem < 1:
             raise HTTPException(400, "Maximum teams per problem statement must be at least 1.")
         update_data["max_teams_per_problem"] = payload.max_teams_per_problem
+        # Synchronize individual problem statements max_capacity for round 1
+        problems_col.update_many({"round_number": 1}, {"$set": {"max_capacity": payload.max_teams_per_problem}})
+
     if payload.is_automatic_enabled is not None:
         update_data["is_automatic_enabled"] = payload.is_automatic_enabled
     if payload.allocation_deadline is not None:
@@ -1716,7 +1722,7 @@ async def update_allocation_config(payload: AllocationConfigUpdate, current_admi
 
     now_iso = datetime.utcnow().isoformat()
     update_data["updated_at"] = now_iso
-    config_col.update_one({"_id": "global_allocation_config"}, {"$set": update_data})
+    config_col.update_one({"_id": target_id}, {"$set": update_data}, upsert=True)
 
     audit_col.insert_one({
         "action": "ALLOCATION_CONFIG_UPDATED",
@@ -1725,7 +1731,8 @@ async def update_allocation_config(payload: AllocationConfigUpdate, current_admi
         "timestamp": now_iso
     })
 
-    return config_col.find_one({"_id": "global_allocation_config"})
+    updated_cfg = config_col.find_one({"_id": target_id}) or config_col.find_one({})
+    return updated_cfg
 
 
 @router.get("/allocation/stats")
@@ -1736,7 +1743,7 @@ async def get_allocation_stats(current_admin: dict = Depends(get_current_admin))
     config_col = db_manager.get_collection("allocation_config")
     allocations_col = db_manager.get_collection("allocations")
 
-    cfg = config_col.find_one({"_id": "global_allocation_config"}) or {
+    cfg = config_col.find_one({"_id": "global_allocation_config"}) or config_col.find_one({}) or {
         "is_automatic_enabled": True,
         "max_teams_per_problem": 5,
         "is_finalized": False,
@@ -1749,9 +1756,9 @@ async def get_allocation_stats(current_admin: dict = Depends(get_current_admin))
     eligible_teams = [t for t in all_teams if not t.get("is_eliminated")]
     eligible_count = len(eligible_teams)
 
-    # 10 problem statements for Round 1
+    # 15 problem statements for Round 1
     problems = list(problems_col.find({"round_number": 1}))
-    if len(problems) < 10:
+    if len(problems) < 15:
         # Auto-seed if missing
         seed_database(force=False)
         problems = list(problems_col.find({"round_number": 1}))
@@ -1809,7 +1816,7 @@ async def get_allocation_stats(current_admin: dict = Depends(get_current_admin))
         pid = p.get("problem_id", f"PS-{p.get('problem_number', 0):02d}")
         assigned_list = problem_team_map.get(pid, [])
         assigned_cnt = len(assigned_list)
-        p_cap = p.get("max_capacity") or max_cap
+        p_cap = max_cap if max_cap is not None else (p.get("max_capacity") or 5)
         problem_distributions.append({
             "problem_id": pid,
             "problem_number": p.get("problem_number"),
@@ -1857,7 +1864,7 @@ async def allocate_problem_statements(
     allocations_col = db_manager.get_collection("allocations")
     audit_col = db_manager.get_collection("audit_logs")
 
-    cfg = config_col.find_one({"_id": "global_allocation_config"}) or {}
+    cfg = config_col.find_one({"_id": "global_allocation_config"}) or config_col.find_one({}) or {}
     max_cap = cfg.get("max_teams_per_problem", 5)
 
     # 1. Idempotency Check:
@@ -1882,9 +1889,9 @@ async def allocate_problem_statements(
             detail="No eligible registered teams found on the championship grid."
         )
 
-    # 3. Retrieve 10 active problem statements
+    # 3. Retrieve 15 active problem statements
     problems = list(problems_col.find({"round_number": 1}))
-    if len(problems) < 10:
+    if len(problems) < 15:
         seed_database(force=True)
         problems = list(problems_col.find({"round_number": 1}))
 
@@ -2402,11 +2409,11 @@ async def get_all_problem_statements(current_admin: dict = Depends(get_current_a
     allocations_col = db_manager.get_collection("allocations")
     config_col = db_manager.get_collection("allocation_config")
 
-    cfg = config_col.find_one({"_id": "global_allocation_config"}) or {}
+    cfg = config_col.find_one({"_id": "global_allocation_config"}) or config_col.find_one({}) or {}
     default_cap = cfg.get("max_teams_per_problem", 5)
 
     problems = list(problems_col.find({"round_number": 1}))
-    if len(problems) < 10:
+    if len(problems) < 15:
         seed_database(force=False)
         problems = list(problems_col.find({"round_number": 1}))
 
@@ -2422,7 +2429,7 @@ async def get_all_problem_statements(current_admin: dict = Depends(get_current_a
     for p in problems:
         pid = p.get("problem_id", f"PS-{p.get('problem_number', 0):02d}")
         p["assigned_teams_count"] = count_map.get(pid, 0)
-        p["max_capacity"] = p.get("max_capacity") or default_cap
+        p["max_capacity"] = default_cap
 
     return problems
 
@@ -2563,6 +2570,54 @@ async def update_problem_statement(
         logger.warning(f"Google Script problem sync error: {sync_err}")
 
     return updated_doc
+
+
+@router.delete("/problem-statements/{problem_id}")
+async def delete_problem_statement(
+    problem_id: str,
+    current_admin: dict = Depends(get_current_admin)
+):
+    """
+    Deletes a problem statement if no teams are currently allocated to it.
+    """
+    problems_col = db_manager.get_collection("problem_statements")
+    audit_col = db_manager.get_collection("audit_logs")
+    allocations_col = db_manager.get_collection("allocations")
+
+    clean_pid = (problem_id or "").strip()
+    existing = (
+        problems_col.find_one({"problem_id": clean_pid})
+        or problems_col.find_one({"problem_id": clean_pid.upper()})
+        or problems_col.find_one({"problem_id": {"$regex": f"^{re.escape(clean_pid)}$", "$options": "i"}})
+    )
+    if not existing:
+        nums = re.findall(r'\d+', clean_pid)
+        if nums:
+            existing = problems_col.find_one({"problem_number": int(nums[0])})
+
+    if not existing:
+        raise HTTPException(404, f"Problem statement '{problem_id}' not found")
+
+    actual_pid = existing.get("problem_id")
+    assigned_count = allocations_col.count_documents({"problem_id": actual_pid}) if hasattr(allocations_col, "count_documents") else len(list(allocations_col.find({"problem_id": actual_pid})))
+    if assigned_count > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot delete {actual_pid}: {assigned_count} teams are currently allocated to it. Reset allocations first."
+        )
+
+    problems_col.delete_one({"_id": existing["_id"]})
+    now_iso = datetime.utcnow().isoformat()
+    audit_col.insert_one({
+        "action": "PROBLEM_STATEMENT_DELETED",
+        "actor": current_admin["username"],
+        "details": {"problem_id": actual_pid, "title": existing.get("title")},
+        "timestamp": now_iso
+    })
+
+    invalidate_rounds_cache()
+    await ws_manager.broadcast("PROBLEM_UPDATED", {"deleted_id": actual_pid, "timestamp": now_iso})
+    return {"message": f"Problem statement '{actual_pid}' deleted successfully."}
 
 
 

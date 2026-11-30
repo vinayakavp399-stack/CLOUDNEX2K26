@@ -308,7 +308,7 @@ class MongoCollectionWrapper:
 class JsonDatabase:
     def __init__(self, data_dir: Path):
         self.data_dir = data_dir
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.collections: Dict[str, JsonCollection] = {}
 
     def __getitem__(self, collection_name: str) -> JsonCollection:

@@ -484,13 +484,198 @@ def seed_database(force: bool = False):
             "attachments": ["ticketing_concurrency_spec.json"],
             "created_at": now.isoformat(),
             "updated_at": now.isoformat()
+        },
+        {
+            "problem_id": "PS-11",
+            "problem_number": 11,
+            "round_number": 1,
+            "title": "Autonomous Pit-Stop Computer Vision & Pneumatic Telemetry Edge Mesh",
+            "tagline": "Edge AI computer vision and sensor telemetry synchronizing sub-2.0s pit stop wheel-gun torque validation.",
+            "scenario": "In Formula 1, pit stops are won or lost in milliseconds. A loose wheel nut causes catastrophic retirements. Teams deploy 240fps high-speed cameras above the pit box and IoT pressure sensors on wheel-guns. Build an ultra-low latency edge cloud architecture that synchronizes wheel nut seating validation, detects cross-threading anomalies, and triggers the automated driver release green-light safely in under 1.8 seconds.",
+            "description": "Design an on-premise circuit edge architecture that orchestrates computer vision inference models, industrial IoT wheel-gun telemetry streams, and safety override circuit breakers with zero cloud dependence during pit stop execution.",
+            "functional_requirements": [
+                "Ingest 240fps multi-angle camera streams and pneumatic torque telemetry at the trackside edge node.",
+                "Real-time object detection and pose estimation confirming 4 wheels fitted and locked.",
+                "Automated driver traffic light control with hardware failsafe circuit breaker.",
+                "Low-bandwidth asynchronous replication of pit metrics to global engineering headquarters."
+            ],
+            "technical_constraints": [
+                "Total edge decision latency must be under 35 milliseconds to authorize pit release.",
+                "Zero internet connectivity tolerance: edge cluster must function entirely disconnected from public cloud.",
+                "Harsh RF environment tolerance: robust against radio interference and pit lane vibration."
+            ],
+            "deliverables": [
+                "Edge Architecture & Real-Time Computer Vision Pipeline Diagram.",
+                "Torque Sensor Telemetry & Safety-Critical Interlock Specification.",
+                "Disconnection-Tolerant Local Storage & Cloud Sync Protocol.",
+                "Latency Budget & Failure-Mode Analysis Report."
+            ],
+            "evaluation_criteria": [
+                {"name": "Edge Computing & Hardware Integration Architecture", "max_points": 30},
+                {"name": "Low-Latency Computer Vision & Telemetry Synchronization", "max_points": 25},
+                {"name": "Failsafe Safety Interlocks & Circuit Breakers", "max_points": 25},
+                {"name": "Offline Resilience & Post-Pit Cloud Re-synchronization", "max_points": 20}
+            ],
+            "max_capacity": 5,
+            "is_published": True,
+            "attachments": ["pit_stop_edge_spec.json"],
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat()
+        },
+        {
+            "problem_id": "PS-12",
+            "problem_number": 12,
+            "round_number": 1,
+            "title": "Grand Prix Global Supply Chain & Budget-Cap Asset Tracking ERP",
+            "tagline": "Event-driven microservices tracking 50,000 serialized race components across 24 countries under FIA cost-cap rules.",
+            "scenario": "With 24 global Grands Prix spanning Melbourne to Las Vegas, teams transport sea freight, air cargo, and chassis components across international borders under strict FIA Cost Cap auditing ($135M annual limit). Design a real-time event-driven supply chain ERP that tracks serialized component mileage, forecasts customs clearance delays, triggers automated emergency parts manufacturing, and maintains cryptographic audit trails for FIA financial compliance.",
+            "description": "Architect a multi-region cloud ERP and logistics telemetry platform that tracks component lifecycle hours, automates replacement replenishment, and prevents cost-cap regulatory penalties.",
+            "functional_requirements": [
+                "Event-driven component lifecycle tracker recording stress-hours and mileage for 50,000 serialized parts.",
+                "Predictive air/sea freight logistics optimizer with customs delay anomaly detection.",
+                "Automated cost-cap ledger verifying each replacement part against team expenditure limits.",
+                "Immutable audit trail (QDB / cryptographically hashed ledger) for FIA financial scrutiny."
+            ],
+            "technical_constraints": [
+                "Global asset lookup across 5 continents with p95 response time < 80ms.",
+                "Strict financial data isolation and role-based access control (RBAC).",
+                "Zero component history tampering guarantee via cryptographic block hashing."
+            ],
+            "deliverables": [
+                "Global Supply Chain & ERP Microservices Architecture Diagram.",
+                "Component Lifecycle & Event-Driven State Machine Schema.",
+                "Cost-Cap Compliance & Audit Ledger Specification.",
+                "Logistics Routing & Predictive Delay Mitigation Plan."
+            ],
+            "evaluation_criteria": [
+                {"name": "Event-Driven ERP & Microservices Design", "max_points": 30},
+                {"name": "Cost-Cap Regulatory Compliance & Auditability", "max_points": 25},
+                {"name": "Component Lifecycle & Predictive Maintenance Logic", "max_points": 25},
+                {"name": "Global Multi-Region Data Consistency", "max_points": 20}
+            ],
+            "max_capacity": 5,
+            "is_published": True,
+            "attachments": ["component_lifecycle_schema.json"],
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat()
+        },
+        {
+            "problem_id": "PS-13",
+            "problem_number": 13,
+            "round_number": 1,
+            "title": "FIA Race Steward AI Video Analytics & Track-Limit Infringement Engine",
+            "tagline": "Automated track boundary infringement detection and incident classification in under 500ms.",
+            "scenario": "During intense qualifying laps, 20 cars cross track boundaries by millimeters across 18 corners. Human stewards cannot manually verify 1,200 corner crossings per hour in real time. Design a cloud AI video analytics pipeline that analyzes 4K 60fps trackside cameras, automatically flags 4-wheel over-the-white-line violations, and generates timestamped evidence packages with telemetry overlays directly to the Chief Steward's console.",
+            "description": "Build an automated, high-precision video analytics architecture that identifies track limit infringements, detects car contact incidents, and delivers actionable steward decision dossiers in real time.",
+            "functional_requirements": [
+                "Process multi-camera 4K video feeds with AI edge segmentation detecting track boundary breaches.",
+                "Synchronize video frames with vehicle GPS and onboard transponder telemetry down to 10ms accuracy.",
+                "Automated incident packaging: clip generation, telemetry graph overlay, and steward docket creation.",
+                "Real-time Steward dashboard with single-click penalty confirmation and driver notification broadcast."
+            ],
+            "technical_constraints": [
+                "End-to-end processing latency from corner exit to steward notification must be < 500ms.",
+                "False positive rate must be < 0.1% to prevent unfair sporting penalties.",
+                "Secure legal video evidence storage with 10-year retention policy compliance."
+            ],
+            "deliverables": [
+                "Video Stream Processing & AI Detection Pipeline Diagram.",
+                "Video-to-Telemetry Monotonic Clock Synchronization Architecture.",
+                "Steward Incident Console UI/UX Workflow Specification.",
+                "Accuracy Validation & Edge-Case Benchmark Framework."
+            ],
+            "evaluation_criteria": [
+                {"name": "AI Video Processing & Real-Time Computer Vision Mesh", "max_points": 30},
+                {"name": "Telemetry & Video Clock Synchronization Accuracy", "max_points": 25},
+                {"name": "Steward Decision Docket Automation & Workflow", "max_points": 25},
+                {"name": "High Availability & Low-Latency Video Pipeline", "max_points": 20}
+            ],
+            "max_capacity": 5,
+            "is_published": True,
+            "attachments": ["steward_video_pipeline.json"],
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat()
+        },
+        {
+            "problem_id": "PS-14",
+            "problem_number": 14,
+            "round_number": 1,
+            "title": "Connected Cockpit Biometrics & Driver Cognitive Fatigue Telemetry",
+            "tagline": "HIPAA/GDPR-compliant IoT biometric stream monitoring driver heart rate, G-force strain, and thermal stress.",
+            "scenario": "In extreme races like the Qatar and Singapore Grands Prix, cockpit temperatures exceed 50°C and drivers experience sustained 5G lateral forces, risking dehydration and cognitive collapse. Design a medical-grade IoT biometric telemetry architecture that continuously streams driver physiological metrics (ECG, skin temperature, core hydration, breathing rate) through the cockpit wireless gateway to the medical car and team doctor while strictly isolating health records.",
+            "description": "Architect a resilient, privacy-preserving IoT streaming health platform that detects acute thermal stress or impending driver blackout, providing instant alerts while ensuring biometric data confidentiality.",
+            "functional_requirements": [
+                "Ingest real-time biometric IoT sensor streams from driver race suits and cockpit telemetry units.",
+                "Edge anomaly detection alerting trackside doctors to heat exhaustion, arrhythmia, or abnormal spikes.",
+                "Strict cryptographic isolation between performance telemetry (shared with engineers) and medical telemetry (doctors only).",
+                "Automated Medical Car crash dispatch trigger when vehicle G-sensor registers impact exceeding 15G."
+            ],
+            "technical_constraints": [
+                "Biometric transmission must be encrypted with end-to-end zero-knowledge encryption.",
+                "Full compliance with HIPAA, GDPR, and medical device streaming standards.",
+                "Ultra-low power edge transmission protocol maximizing biometric battery life for 3+ hours."
+            ],
+            "deliverables": [
+                "Medical IoT Stream & Dual-Tier Telemetry Architecture Diagram.",
+                "Security & Cryptographic Data Isolation Specification (Doctors vs Engineers).",
+                "Biometric Anomaly Detection & Emergency Dispatch State Machine.",
+                "Regulatory Compliance & Data Privacy Governance Blueprint."
+            ],
+            "evaluation_criteria": [
+                {"name": "IoT Stream Architecture & Dual-Plane Telemetry Security", "max_points": 30},
+                {"name": "Biometric Anomaly Detection & Emergency Protocol", "max_points": 25},
+                {"name": "Regulatory Compliance (HIPAA/GDPR) & Privacy Design", "max_points": 25},
+                {"name": "Edge Sensor Reliability & Battery Optimization", "max_points": 20}
+            ],
+            "max_capacity": 5,
+            "is_published": True,
+            "attachments": ["driver_biometrics_stream.json"],
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat()
+        },
+        {
+            "problem_id": "PS-15",
+            "problem_number": 15,
+            "round_number": 1,
+            "title": "Grand Prix Hybrid Energy Recovery (ERS-K / ERS-H) Predictive Cloud Optimizer",
+            "tagline": "Thermodynamic battery simulation optimizing 120kW MGU-K harvesting and overtake boost per sector.",
+            "scenario": "Formula 1 hybrid power units generate 120kW of electrical boost from the Kinetic (MGU-K) and Heat (MGU-H) energy recovery systems. However, battery capacity is capped at 4MJ per lap by FIA technical regulations. Design a cloud simulation and optimization engine that models track topography, headwind resistance, and braking zones to compute the optimal harvesting and deployment curve for every sector, predicting overtake opportunities with maximum battery efficiency.",
+            "description": "Build a high-performance cloud simulation engine that computes dynamic energy recovery profiles, simulates competitor energy depletion, and provides real-time boost management recommendations.",
+            "functional_requirements": [
+                "Cloud simulation cluster modeling vehicle thermodynamics, kinetic recovery zones, and battery State of Charge (SoC).",
+                "Real-time lap energy optimizer computing optimal MGU-K deployment maps under varying track conditions.",
+                "Competitor energy reserve estimator analyzing competitor acceleration deltas to predict overtake vulnerability.",
+                "Pit-wall strategist dashboard displaying real-time battery energy reserves and recommended boost modes."
+            ],
+            "technical_constraints": [
+                "Simulation optimization cycle must complete in < 250ms per sector to update steering wheel engine maps.",
+                "Strict adherence to FIA 4MJ lap deployment limits in all mathematical models.",
+                "High-throughput parallel simulation handling 1,000 scenario permutations per second."
+            ],
+            "deliverables": [
+                "Energy Simulation & High-Performance Cloud Architecture Diagram.",
+                "Dynamic Energy Harvesting & Deployment Optimization Algorithm Spec.",
+                "Competitor Energy Depletion Estimation Model Overview.",
+                "Real-Time Pit-Wall Power Unit Dashboard Mockup & Telemetry Flow."
+            ],
+            "evaluation_criteria": [
+                {"name": "Thermodynamic Simulation & Cloud Architecture Design", "max_points": 30},
+                {"name": "Mathematical Optimization & FIA Regulatory Compliance", "max_points": 25},
+                {"name": "Competitor Energy Modeling & Tactical Overtake Logic", "max_points": 25},
+                {"name": "Simulation Performance & Sub-Second Latency Execution", "max_points": 20}
+            ],
+            "max_capacity": 5,
+            "is_published": True,
+            "attachments": ["ers_energy_optimizer.json"],
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat()
         }
     ]
 
-    # Seed the 10 problem statements
+    # Seed the 15 problem statements
     existing_r1_problems = problems_col.find({"round_number": 1})
-    if force or len(existing_r1_problems) < 10:
-        logger.info("Seeding the 10 official CLOUDNEX 2K26 problem statements...")
+    if force or len(existing_r1_problems) < 15:
+        logger.info("Seeding the 15 official CLOUDNEX 2K26 problem statements...")
         # Clean existing round 1 problems to avoid duplicates
         problems_col.delete_many({"round_number": 1})
         for p in ten_problems_data:
