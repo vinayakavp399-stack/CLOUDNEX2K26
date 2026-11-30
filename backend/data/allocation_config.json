@@ -2,11 +2,11 @@
   {
     "_id": "global_allocation_config",
     "is_automatic_enabled": true,
-    "max_teams_per_problem": 3,
+    "max_teams_per_problem": 5,
     "allocation_deadline": null,
     "is_finalized": false,
     "batch_id": null,
     "last_allocated_at": null,
-    "updated_at": "2026-11-30T15:05:00.000000"
+    "updated_at": "2026-11-30T10:41:03.548355"
   }
 ]

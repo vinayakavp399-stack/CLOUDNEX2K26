@@ -1756,9 +1756,9 @@ async def get_allocation_stats(current_admin: dict = Depends(get_current_admin))
     eligible_teams = [t for t in all_teams if not t.get("is_eliminated")]
     eligible_count = len(eligible_teams)
 
-    # 15 problem statements for Round 1
+    # 20 problem statements for Round 1
     problems = list(problems_col.find({"round_number": 1}))
-    if len(problems) < 15:
+    if len(problems) < 20:
         # Auto-seed if missing
         seed_database(force=False)
         problems = list(problems_col.find({"round_number": 1}))
@@ -1889,9 +1889,9 @@ async def allocate_problem_statements(
             detail="No eligible registered teams found on the championship grid."
         )
 
-    # 3. Retrieve 15 active problem statements
+    # 3. Retrieve 20 active problem statements
     problems = list(problems_col.find({"round_number": 1}))
-    if len(problems) < 15:
+    if len(problems) < 20:
         seed_database(force=True)
         problems = list(problems_col.find({"round_number": 1}))
 
@@ -2413,7 +2413,7 @@ async def get_all_problem_statements(current_admin: dict = Depends(get_current_a
     default_cap = cfg.get("max_teams_per_problem", 5)
 
     problems = list(problems_col.find({"round_number": 1}))
-    if len(problems) < 15:
+    if len(problems) < 20:
         seed_database(force=False)
         problems = list(problems_col.find({"round_number": 1}))
 
@@ -2441,6 +2441,9 @@ async def create_or_bulk_upload_problems(
 ):
     problems_col = db_manager.get_collection("problem_statements")
     audit_col = db_manager.get_collection("audit_logs")
+    config_col = db_manager.get_collection("allocation_config")
+    cfg = config_col.find_one({"_id": "global_allocation_config"}) or config_col.find_one({}) or {}
+    default_cap = cfg.get("max_teams_per_problem", 3)
     now_iso = datetime.utcnow().isoformat()
 
     items = problems_data if isinstance(problems_data, list) else [problems_data]
@@ -2461,7 +2464,7 @@ async def create_or_bulk_upload_problems(
             "technical_constraints": item.get("technical_constraints", []),
             "deliverables": item.get("deliverables", []),
             "evaluation_criteria": item.get("evaluation_criteria", []),
-            "max_capacity": item.get("max_capacity", 5),
+            "max_capacity": item.get("max_capacity") or default_cap,
             "is_published": item.get("is_published", True),
             "created_at": now_iso,
             "updated_at": now_iso

@@ -221,19 +221,12 @@ async def get_all_rounds(current_user: Optional[dict] = Depends(get_current_user
                 if not problem_doc and r_num == 1:
                     problem_doc = next((p for p in all_problems if p.get("problem_number") == assigned_pnum), None)
             
-            # Fallback to the official problem statement for this round
-            if not problem_doc:
-                if r_num == 2:
-                    problem_doc = (
-                        next((p for p in all_problems if int(p.get("round_number", 1)) == 2 and p.get("is_published")), None)
-                        or next((p for p in all_problems if int(p.get("round_number", 1)) == 2), None)
-                    )
-                else:
-                    problem_doc = (
-                        next((p for p in all_problems if int(p.get("round_number", 1)) == 1 and p.get("is_published")), None)
-                        or next((p for p in all_problems if int(p.get("round_number", 1)) == 1 and p.get("problem_number") == 1), None)
-                        or next((p for p in all_problems if int(p.get("round_number", 1)) == 1), None)
-                    )
+            # Fallback to the official problem statement for Round 2 only (single shared scenario)
+            if not problem_doc and r_num == 2:
+                problem_doc = (
+                    next((p for p in all_problems if int(p.get("round_number", 1)) == 2 and p.get("is_published")), None)
+                    or next((p for p in all_problems if int(p.get("round_number", 1)) == 2), None)
+                )
         else:
             # Round 3 does not have a problem statement section (only selection status is shown)
             problem_doc = None
@@ -380,12 +373,9 @@ async def get_round_detail(round_number: int, current_user: Optional[dict] = Dep
         else:
             problem_doc = None
 
-        # Fallback to the official problem statement for this round
-        if not problem_doc:
-            if round_number == 2:
-                problem_doc = problems_col.find_one({"round_number": 2, "is_published": True}) or problems_col.find_one({"round_number": 2})
-            else:
-                problem_doc = problems_col.find_one({"round_number": 1, "is_published": True}) or problems_col.find_one({"round_number": 1, "problem_number": 1}) or problems_col.find_one({"round_number": 1})
+        # Fallback to the official problem statement for Round 2 only (single shared scenario)
+        if not problem_doc and round_number == 2:
+            problem_doc = problems_col.find_one({"round_number": 2, "is_published": True}) or problems_col.find_one({"round_number": 2})
     else:
         # Round 3 does not have a problem statement section
         problem_doc = None

@@ -1388,45 +1388,51 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
     }
   };
 
-  const handleAddNewProblem = () => {
-    const newNum = (problemStatements || []).length + 1;
-    const newId = `PS-${String(newNum).padStart(2, '0')}`;
-    const newProblem = {
-      problem_id: newId,
-      problem_number: newNum,
-      round_number: 1,
-      title: `Problem Statement ${newNum}`,
-      tagline: 'High-performance cloud architecture & distributed telemetry engineering',
-      scenario: 'Enter detailed Grand Prix engineering scenario here...',
-      description: 'Enter detailed Grand Prix engineering scenario here...',
-      functional_requirements: [
-        'High-concurrency microservices architecture with real-time stream processing.',
-        'Zero-downtime failover and automated disaster recovery.'
-      ],
-      technical_constraints: [
-        'Strict p99 latency < 50ms under peak ingestion.',
-        'Cost-controlled cloud infrastructure.'
-      ],
-      deliverables: [
-        'System Architecture & Telemetry Pipeline Diagram.',
-        'Implementation codebase or containerized deployment.',
-        'Technical verification and benchmark demonstration.'
-      ],
-      max_capacity: Number(maxTeamsInput) || 5,
-      is_published: true
-    };
-    setProblemStatements(prev => [...(prev || []), newProblem]);
-    setSelectedProblemIndex((problemStatements || []).length);
-    problemFormDirtyRef.current = true;
-    setProblemForm({
-      problem_id: newId,
-      problem_number: newNum,
-      title: newProblem.title,
-      description: newProblem.description,
-      max_capacity: newProblem.max_capacity,
-      is_published: true
-    });
-    setSuccessMsg(`Drafted ${newId}. Edit specifications below and click 'Save Changes'.`);
+  const handleAddNewProblem = async () => {
+    try {
+      const newNum = (problemStatements || []).length + 1;
+      const newId = `PS-${String(newNum).padStart(2, '0')}`;
+      const newProblem = {
+        problem_id: newId,
+        problem_number: newNum,
+        round_number: 1,
+        title: `Problem Statement ${newNum}: Advanced Cloud Architecture`,
+        tagline: 'High-performance cloud architecture & distributed telemetry engineering',
+        scenario: 'High-scale distributed systems challenge for Grand Prix motorsport telemetry.',
+        description: 'High-scale distributed systems challenge for Grand Prix motorsport telemetry.',
+        functional_requirements: [
+          'High-concurrency microservices architecture with real-time stream processing.',
+          'Zero-downtime failover and automated disaster recovery.'
+        ],
+        technical_constraints: [
+          'Strict p99 latency < 50ms under peak ingestion.',
+          'Cost-controlled cloud infrastructure.'
+        ],
+        deliverables: [
+          'System Architecture & Telemetry Pipeline Diagram.',
+          'Implementation codebase or containerized deployment.',
+          'Technical verification and benchmark demonstration.'
+        ],
+        evaluation_criteria: [
+          { name: 'System Architecture & Engineering Design', max_points: 30 },
+          { name: 'Functional Requirements Fulfillment', max_points: 25 },
+          { name: 'Technical Constraints & Latency Adherence', max_points: 25 },
+          { name: 'Demonstration & Verification Quality', max_points: 20 }
+        ],
+        max_capacity: Number(maxTeamsInput) || 3,
+        is_published: true
+      };
+
+      // Immediately save to database so background polling does not erase it
+      await api.admin.saveProblemStatements([newProblem]);
+      
+      await loadData(true);
+      setSelectedProblemIndex((problemStatements || []).length);
+      problemFormDirtyRef.current = false;
+      setSuccessMsg(`Successfully created and added ${newId} to the competition pool.`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to add new problem statement');
+    }
   };
 
   const handleDeleteProblem = async (problemId) => {
@@ -2865,10 +2871,10 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                     <span>F1 RACE CONTROL • PROBLEM ALLOCATION ENGINE</span>
                   </div>
                   <h3 className="font-race text-xl sm:text-2xl font-black text-white">
-                    {problemStatements?.length || 15} COMPETITION PROBLEM STATEMENTS &amp; GRID ALLOCATION
+                    {problemStatements?.length || 20} COMPETITION PROBLEM STATEMENTS &amp; GRID ALLOCATION
                   </h3>
                   <p className="text-xs text-slate-400 font-mono-code mt-1 max-w-3xl">
-                    Balanced, randomized server-side allocation across the {problemStatements?.length || 15} official problem statements. Ensures consecutive teams receive distinct challenges with fair capacity distribution.
+                    Balanced, randomized server-side allocation across the {problemStatements?.length || 20} official problem statements. Ensures consecutive teams receive distinct challenges with fair capacity distribution.
                   </p>
                 </div>
 
@@ -2931,7 +2937,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                 <div className="p-4 rounded-xl bg-slate-950/80 border border-white/5">
                   <span className="text-[11px] font-race text-slate-400 uppercase block">Grid Capacity</span>
                   <strong className="text-xl sm:text-2xl font-race font-bold text-cyan-400 mt-1 block">
-                    {allocationStats?.total_capacity ?? (((problemStatements?.length || 15) * maxTeamsInput))} Slots
+                    {allocationStats?.total_capacity ?? (((problemStatements?.length || 20) * maxTeamsInput))} Slots
                   </strong>
                   <span className="text-[10px] font-mono-code text-cyan-500/80">
                     {maxTeamsInput} {Number(maxTeamsInput) === 1 ? 'Team / Problem (1:1 Unique)' : 'Teams / Problem Statement'}
@@ -3005,11 +3011,11 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                 </div>
 
                 {/* Capacity Notice */}
-                {allocationStats?.eligible_teams > ((problemStatements?.length || 15) * Number(maxTeamsInput)) && (
+                {allocationStats?.eligible_teams > ((problemStatements?.length || 20) * Number(maxTeamsInput)) && (
                   <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-300 text-xs flex items-center space-x-2.5">
                     <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
                     <span>
-                      <strong>Capacity Notice:</strong> {allocationStats?.eligible_teams} eligible teams registered, exceeding total pool capacity of {(problemStatements?.length || 15) * Number(maxTeamsInput)} slots ({problemStatements?.length || 15} problem statements × {maxTeamsInput} teams). Increase teams per problem to at least <strong>{Math.ceil(allocationStats.eligible_teams / (problemStatements?.length || 15))}</strong> before generating allocation.
+                      <strong>Capacity Notice:</strong> {allocationStats?.eligible_teams} eligible teams registered, exceeding total pool capacity of {(problemStatements?.length || 20) * Number(maxTeamsInput)} slots ({problemStatements?.length || 20} problem statements × {maxTeamsInput} teams). Increase teams per problem to at least <strong>{Math.ceil(allocationStats.eligible_teams / (problemStatements?.length || 20))}</strong> before generating allocation.
                     </span>
                   </div>
                 )}
@@ -3245,8 +3251,8 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-5 lg:grid-cols-8 xl:grid-cols-15 gap-2">
-                    {(problemStatements && problemStatements.length > 0 ? problemStatements : Array.from({ length: 15 })).map((prob, idx) => {
+                  <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2">
+                    {(problemStatements && problemStatements.length > 0 ? problemStatements : Array.from({ length: 20 })).map((prob, idx) => {
                       const assignedCount = prob?.assigned_teams_count || 0;
                       const cap = prob?.max_capacity || maxTeamsInput || 5;
                       const isSelected = selectedProblemIndex === idx;

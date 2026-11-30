@@ -669,13 +669,198 @@ def seed_database(force: bool = False):
             "attachments": ["ers_energy_optimizer.json"],
             "created_at": now.isoformat(),
             "updated_at": now.isoformat()
+        },
+        {
+            "problem_id": "PS-16",
+            "problem_number": 16,
+            "round_number": 1,
+            "title": "Grand Prix Distributed Brake-by-Wire & Dynamic Thermal Dissipation Telemetry",
+            "tagline": "Carbon-composite rotor thermomechanical modeling and distributed brake-by-wire hydraulic telemetry with active thermal dissipation tracking.",
+            "scenario": "Formula 1 braking systems generate rotor temperatures exceeding 1,000°C within 1.8 seconds of decelerating from 340 km/h to 80 km/h. Design a distributed edge-cloud telemetry pipeline that monitors front-to-rear brake bias, hydraulic line pressures, and aerodynamic brake duct cooling airflow in real-time, predicting rotor glazing and thermal failure before catastrophic loss of braking occurs.",
+            "description": "Build a real-time edge-cloud telemetry processing pipeline to analyze brake line pressure, rotor infrared thermal distribution, and brake-by-wire actuator response to prevent brake failure and optimize deceleration performance.",
+            "functional_requirements": [
+                "Edge ingestion pipeline collecting 200Hz hydraulic pressure sensors and infrared rotor temperature sensors.",
+                "Thermal dissipation and carbon rotor wear modeling algorithm executing dynamic thermal decay curves.",
+                "Real-time brake balance (BBW) drift detection alerting race engineers of hydraulic degradation.",
+                "Driver cockpit warning and pit-wall telemetry visualization for thermal threshold exceedances."
+            ],
+            "technical_constraints": [
+                "Telemetry pipeline p99 latency must remain strictly under 25ms.",
+                "High-temperature anomaly detection trigger within 50ms of thermal spike.",
+                "Fault-tolerant multi-region failover ensuring zero dropped brake telemetry packets."
+            ],
+            "deliverables": [
+                "Brake-by-Wire Edge-to-Cloud Telemetry Architecture Spec.",
+                "Rotor Thermodynamic Degradation & Glazing Prediction Algorithm.",
+                "High-Throughput Stream Ingestion & Alerting Pipeline Implementation.",
+                "Race Control & Pit-Wall Brake Health Dashboard Mockup."
+            ],
+            "evaluation_criteria": [
+                {"name": "System Architecture & Low-Latency Pipeline Design", "max_points": 30},
+                {"name": "Thermal Degradation Algorithm & Physics-Based Accuracy", "max_points": 25},
+                {"name": "Real-Time Telemetry Alerting & Anomaly Resilience", "max_points": 25},
+                {"name": "Dashboard UI & Race Engineer Telemetry Integration", "max_points": 20}
+            ],
+            "max_capacity": 3,
+            "is_published": True,
+            "attachments": ["brake_telemetry_stream.json"],
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat()
+        },
+        {
+            "problem_id": "PS-17",
+            "problem_number": 17,
+            "round_number": 1,
+            "title": "Autonomous Safety Car & Virtual Safety Car (VSC) Speed Delta Compliance Cloud Monitor",
+            "tagline": "Microsecond-precision GPS tracking and marshalling sector speed delta compliance engine for FIA race control.",
+            "scenario": "Under Safety Car (SC) and Virtual Safety Car (VSC) conditions, all 20 cars must maintain a positive lap time delta across 20+ mini-sectors to avoid penalties. Design an FIA cloud surveillance architecture that ingests 100Hz RTK-GPS coordinates and ECU speed signals, computes real-time delta adherence down to 1ms tolerance, and instantly alerts stewards of telemetry anomalies or unauthorized accelerations.",
+            "description": "Develop a real-time race control compliance platform tracking high-precision GPS positioning and vehicle ECU speed to enforce FIA Virtual Safety Car sector pacing and detect infractions.",
+            "functional_requirements": [
+                "High-frequency spatial ingestion engine processing 100Hz RTK-GPS coordinates and speed vectors from all cars.",
+                "Dynamic VSC target time calculator generating reference delta matrices across 20+ track mini-sectors.",
+                "Automated steward infringement detection engine flagging negative deltas with millisecond-accurate timestamps.",
+                "Live marshalling sector telemetry map visualizing vehicle spacing and safety car neutralization adherence."
+            ],
+            "technical_constraints": [
+                "Infringement verification and notification emitted within < 1.0 second of sector boundary crossing.",
+                "Sub-centimeter spatial accuracy via differential GPS filtering.",
+                "Cryptographically signed event audit logs for post-race steward appeals."
+            ],
+            "deliverables": [
+                "FIA VSC Cloud Ingestion & Compliance Architecture Diagram.",
+                "Mini-Sector Speed Delta Comparison & Infringement Algorithm Spec.",
+                "Real-Time Steward Race Control Event Stream & Audit Trail Engine.",
+                "Interactive Live Track Sector Delta Monitoring Display."
+            ],
+            "evaluation_criteria": [
+                {"name": "Real-Time GPS Ingestion & Mini-Sector Calculation", "max_points": 30},
+                {"name": "Infringement Detection Accuracy & Regulatory Strictness", "max_points": 25},
+                {"name": "Tamper-Proof Audit Logging & Cryptographic Integrity", "max_points": 25},
+                {"name": "Steward Telemetry Interface & Visual Clarity", "max_points": 20}
+            ],
+            "max_capacity": 3,
+            "is_published": True,
+            "attachments": ["vsc_telemetry_compliance.json"],
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat()
+        },
+        {
+            "problem_id": "PS-18",
+            "problem_number": 18,
+            "round_number": 1,
+            "title": "Grand Prix Pit Stop Crew Computer Vision & Sub-Two-Second Gantry Synchronizer",
+            "tagline": "Low-latency edge vision AI and cloud telemetry synchronizing wheel gun torque, car jack release, and traffic release safety.",
+            "scenario": "Modern F1 pit stops occur in under 1.9 seconds, requiring 20 mechanics operating 4 pneumatic wheel guns, front/rear jacks, and lollipop release systems. Design an edge-compute IoT and computer vision cloud platform that ingests high-speed camera feeds, validates lug nut seating and torque targets, detects cross-threading, and automatically controls pit exit lights to prevent unsafe releases into oncoming pit lane traffic.",
+            "description": "Construct an ultra-low latency edge computer vision and IoT cloud coordinator that synchronizes pit stop hardware, validates wheel attachment torque, and automates safe car release signaling.",
+            "functional_requirements": [
+                "Edge computer vision pipeline analyzing 240fps pit gantry camera streams to detect tire placement and mechanic clearance.",
+                "IoT telemetry aggregator reading torque and rotation pulses from 4 digital pneumatic wheel guns.",
+                "Automated pit exit light sequencer triggering green light only when all 4 corners confirm torque lock.",
+                "Pit lane traffic gap estimator calculating incoming vehicle speeds to prevent unsafe release penalties."
+            ],
+            "technical_constraints": [
+                "Total end-to-end processing latency from wheel lock to green light signal must be < 15ms.",
+                "Zero false positive wheel-lock detections to prevent catastrophic wheel detachment on track.",
+                "Edge resilience: full offline operational capability during pit lane network partition."
+            ],
+            "deliverables": [
+                "Pit Stop Gantry Edge-Cloud IoT & Vision Architecture Diagram.",
+                "Wheel Lock Detection & Torque Verification Algorithm Spec.",
+                "Pit Lane Traffic Gap & Release Safety Prediction Engine.",
+                "Pit Crew Gantry Visual HUD & Telemetry Interface."
+            ],
+            "evaluation_criteria": [
+                {"name": "Ultra-Low Latency Edge Architecture & IoT Integration", "max_points": 30},
+                {"name": "Computer Vision Accuracy & Fail-Safe Locking Logic", "max_points": 25},
+                {"name": "Traffic Gap Prediction & Unsafe Release Prevention", "max_points": 25},
+                {"name": "Industrial System Resilience & Offline Reliability", "max_points": 20}
+            ],
+            "max_capacity": 3,
+            "is_published": True,
+            "attachments": ["pit_gantry_telemetry.json"],
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat()
+        },
+        {
+            "problem_id": "PS-19",
+            "problem_number": 19,
+            "round_number": 1,
+            "title": "Race Control Distributed Multi-Camera Track Limits & Acoustic Curb Telemetry Engine",
+            "tagline": "Edge acoustic sensors and computer vision AI verifying four-wheel white line transgressions with cryptographic tamper-evident steward logging.",
+            "scenario": "Track limit infringements decide pole positions and race penalties. Design a distributed multi-camera edge vision and acoustic curb vibration analysis cloud platform that detects whenever all four wheels cross outside the painted boundary lines with sub-millimeter precision, outputting timestamped, tamper-evident telemetry logs directly to the Chief Steward within 2 seconds of infringement.",
+            "description": "Architect a distributed multi-sensor edge vision and curb acoustic telemetry system to automatically identify four-wheel track limit violations and generate verifiable steward reports.",
+            "functional_requirements": [
+                "Multi-camera synchronous edge vision pipeline monitoring corner exit curbs with sub-millimeter edge detection.",
+                "Acoustic and piezoelectric curb sensor telemetry pipeline detecting wheel contact and chassis bottoming.",
+                "Automated rule verification engine cross-referencing visual bounding boxes and acoustic contact data.",
+                "Steward review portal with synchronized multi-angle video playback and automated lap time invalidation."
+            ],
+            "technical_constraints": [
+                "Infringement alert and synchronized clip packaged and sent to race control in < 2.0 seconds.",
+                "Sub-millimeter edge segmentation tolerance across variable shadows and lighting conditions.",
+                "Tamper-proof cryptographic hashing on all telemetry proof packages."
+            ],
+            "deliverables": [
+                "Distributed Track Limits Sensor & Edge Cloud Architecture Design.",
+                "Computer Vision Four-Wheel Transgression & Acoustic Fusion Algorithm.",
+                "Cryptographic Steward Proof-of-Infringement Pipeline Spec.",
+                "Race Control Rapid Review Interface & Telemetry Console."
+            ],
+            "evaluation_criteria": [
+                {"name": "Multi-Sensor Fusion Architecture & Edge Processing Design", "max_points": 30},
+                {"name": "Computer Vision Precision & Boundary Segmentation Accuracy", "max_points": 25},
+                {"name": "Tamper-Evident Incident Packaging & Steward Automation", "max_points": 25},
+                {"name": "User Experience & Rapid Review Console Usability", "max_points": 20}
+            ],
+            "max_capacity": 3,
+            "is_published": True,
+            "attachments": ["track_limits_telemetry.json"],
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat()
+        },
+        {
+            "problem_id": "PS-20",
+            "problem_number": 20,
+            "round_number": 1,
+            "title": "Pit-to-Car Multi-Channel Encrypted Radio & Acoustic AI Speech-to-Telemetry Synthesizer",
+            "tagline": "Noise-cancelling DSP pipeline converting high-G cockpit acoustic audio into real-time structured telemetry events with automated priority classification.",
+            "scenario": "In cockpit environments with 130dB engine roar and 5G cornering loads, driver radio communication is degraded by extreme acoustic noise. Design an edge-to-cloud acoustic processing pipeline that applies deep learning beamforming and speech-to-text synthesis to extract driver feedback, tag sentiment, link keywords to vehicle ECU telemetry timestamps, and automatically prioritize tactical calls on the engineer's console.",
+            "description": "Build an AI-powered acoustic enhancement and real-time speech-to-telemetry translation cloud engine that filters extreme cockpit noise, transcribes tactical driver feedback, and maps verbal notes to telemetry logs.",
+            "functional_requirements": [
+                "Real-time acoustic noise cancellation and beamforming DSP pipeline filtering 130dB engine and wind harmonics.",
+                "Low-latency streaming Automatic Speech Recognition (ASR) tuned to motorsport technical jargon and multilingual accents.",
+                "Natural Language Processing (NLP) entity extraction identifying vehicle symptoms (e.g., 'front-left vibration', 'clutch slipping').",
+                "Automated correlation engine linking transcribed driver complaints directly to corresponding ECU sensor timestamps."
+            ],
+            "technical_constraints": [
+                "Audio stream ingestion to transcript display latency must not exceed 400ms.",
+                "Speech word error rate (WER) < 8% under 125dB simulated cockpit acoustic noise.",
+                "End-to-end military-grade AES-256 encryption on all voice and telemetry data streams."
+            ],
+            "deliverables": [
+                "Acoustic DSP & Deep Learning Edge-to-Cloud Speech Architecture.",
+                "Motorsport ASR & Telemetry Entity Tagging Pipeline Specification.",
+                "Real-Time Speech-to-ECU Correlation & Priority Classification Engine.",
+                "Pit-Wall Race Engineer Acoustic Dashboard & Transcript Console."
+            ],
+            "evaluation_criteria": [
+                {"name": "Acoustic DSP Architecture & High-Noise Filtering Capability", "max_points": 30},
+                {"name": "Domain-Specific Speech-to-Text & Entity Extraction Accuracy", "max_points": 25},
+                {"name": "Telemetry Correlation Engine & Real-Time Performance", "max_points": 25},
+                {"name": "Race Engineer Console UX & Audio Stream Visualization", "max_points": 20}
+            ],
+            "max_capacity": 3,
+            "is_published": True,
+            "attachments": ["driver_audio_telemetry.json"],
+            "created_at": now.isoformat(),
+            "updated_at": now.isoformat()
         }
     ]
 
-    # Seed the 15 problem statements
+    # Seed the 20 problem statements
     existing_r1_problems = problems_col.find({"round_number": 1})
-    if force or len(existing_r1_problems) < 15:
-        logger.info("Seeding the 15 official CLOUDNEX 2K26 problem statements...")
+    if force or len(existing_r1_problems) < 20:
+        logger.info("Seeding the 20 official CLOUDNEX 2K26 problem statements...")
         # Clean existing round 1 problems to avoid duplicates
         problems_col.delete_many({"round_number": 1})
         for p in ten_problems_data:

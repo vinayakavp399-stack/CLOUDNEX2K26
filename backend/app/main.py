@@ -182,12 +182,6 @@ async def startup_event():
     logger.info("Ready for Green Flag racing!")
     # Start the continuous round deadline monitor
     asyncio.create_task(round_timer_monitor())
-    # Auto-sync allocations from Google Forms backup if Cloudnex was offline
-    try:
-        from app.routers.integrations import pull_allocations_from_google_script
-        asyncio.create_task(pull_allocations_from_google_script())
-    except Exception as e:
-        logger.info(f"Startup Google Forms sync: {e}")
 
 
 @app.get("/health")
