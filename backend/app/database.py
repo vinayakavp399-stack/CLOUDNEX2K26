@@ -53,10 +53,30 @@ class JsonCollection:
             except Exception as e:
                 logger.error(f"Error writing to {self.filepath}: {e}")
 
+    @staticmethod
+    def _apply_projection(doc: Dict[str, Any], projection: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        if not projection:
+            return dict(doc)
+        has_inclusions = any(v == 1 or v is True for k, v in projection.items() if k != "_id")
+        if has_inclusions:
+            out = {}
+            if projection.get("_id", 1) != 0 and "_id" in doc:
+                out["_id"] = doc["_id"]
+            for k, v in projection.items():
+                if (v == 1 or v is True) and k in doc:
+                    out[k] = doc[k]
+            return out
+        # Exclusion projection
+        out = dict(doc)
+        for k, v in projection.items():
+            if v == 0 or v is False:
+                out.pop(k, None)
+        return out
+
     def find_one(self, filter_dict: Optional[Dict[str, Any]] = None, projection: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
         all_docs = self._read_all()
         if not filter_dict:
-            return all_docs[0] if all_docs else None
+            return self._apply_projection(all_docs[0], projection) if all_docs else None
 
         import re
         for doc in all_docs:
@@ -93,13 +113,13 @@ class JsonCollection:
                     match = False
                     break
             if match:
-                return doc
+                return self._apply_projection(doc, projection)
         return None
 
     def find(self, filter_dict: Optional[Dict[str, Any]] = None, projection: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         all_docs = self._read_all()
         if not filter_dict:
-            return all_docs
+            return [self._apply_projection(doc, projection) for doc in all_docs]
 
         import re
         results = []
@@ -137,7 +157,7 @@ class JsonCollection:
                     match = False
                     break
             if match:
-                results.append(doc)
+                results.append(self._apply_projection(doc, projection))
         return results
 
     def insert_one(self, doc: Dict[str, Any]):
@@ -324,29 +344,32 @@ class DatabaseManager:
         self.db = None
         self.is_atlas: bool = False
         self._last_reconnect_attempt: float = 0
-        self._init_db()
+        self._reconnect_lock = threading.Lock()
+        self._reconnecting: bool = False
+        self._init_db(timeout_ms=6000)
 
-    def _init_db(self):
+    def _init_db(self, timeout_ms: int = 6000):
         import time
         self._last_reconnect_attempt = time.time()
         uri = settings.MONGODB_URI.strip()
         if uri:
             try:
                 logger.info(f"Connecting to MongoDB with URI: {uri[:20]}...")
-                self.client = MongoClient(
+                client = MongoClient(
                     uri,
-                    serverSelectionTimeoutMS=15000,
-                    connectTimeoutMS=15000,
+                    serverSelectionTimeoutMS=timeout_ms,
+                    connectTimeoutMS=timeout_ms,
                     socketTimeoutMS=15000,
                     maxPoolSize=100,
                     minPoolSize=10,
                     maxIdleTimeMS=60000,
-                    waitQueueTimeoutMS=15000,
+                    waitQueueTimeoutMS=10000,
                     retryWrites=True,
                     retryReads=True
                 )
                 # Verify connection
-                self.client.admin.command('ping')
+                client.admin.command('ping')
+                self.client = client
                 self.db = self.client[settings.DATABASE_NAME]
                 self.is_atlas = True
                 try:
@@ -366,9 +389,10 @@ class DatabaseManager:
             except Exception as e:
                 logger.warning(f"MongoDB connection failed ({e}). Falling back to local high-fidelity persistent store.")
 
-        # Fallback to JSON database
-        logger.info("Using embedded persistent document store at backend/data/")
-        self.db = JsonDatabase(settings.DATA_DIR)
+        # Fallback to JSON database (preserve existing JsonDatabase if already initialized)
+        if not isinstance(self.db, JsonDatabase):
+            logger.info("Using embedded persistent document store at backend/data/")
+            self.db = JsonDatabase(settings.DATA_DIR)
         self.is_atlas = False
         try:
             audit_file = settings.DATA_DIR / "audit_logs.json"
@@ -376,6 +400,27 @@ class DatabaseManager:
                 audit_file.unlink()
         except Exception:
             pass
+
+    def _trigger_background_reconnect(self):
+        import time
+        with self._reconnect_lock:
+            if self._reconnecting or self.is_atlas:
+                return
+            if time.time() - self._last_reconnect_attempt < 60:
+                return
+            self._reconnecting = True
+            self._last_reconnect_attempt = time.time()
+
+        def _worker():
+            try:
+                self._init_db(timeout_ms=3000)
+            except Exception:
+                pass
+            finally:
+                with self._reconnect_lock:
+                    self._reconnecting = False
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _sync_offline_and_atlas(self):
         """Mirror current Atlas state to local backup files for offline resilience.
@@ -435,17 +480,16 @@ class DatabaseManager:
             self.db["rounds"].create_index("round_number")
             self.db["problem_statements"].create_index("round_number")
             self.db["submissions"].create_index([("team_id", 1), ("round_number", 1)])
+            self.db["submissions"].create_index("round_number")
+            self.db["allocations"].create_index("team_id")
+            self.db["evaluations"].create_index([("team_id", 1), ("round_number", 1)])
             logger.info("MongoDB database indexes ensured with strict uniqueness.")
         except Exception as e:
             logger.warning(f"Could not build indexes: {e}")
 
     def get_collection(self, name: str):
-        import time
-        if not self.is_atlas and (time.time() - self._last_reconnect_attempt > 15):
-            try:
-                self._init_db()
-            except Exception:
-                pass
+        if not self.is_atlas and settings.MONGODB_URI.strip():
+            self._trigger_background_reconnect()
 
         if name == "audit_logs":
             class NoOpCollection:

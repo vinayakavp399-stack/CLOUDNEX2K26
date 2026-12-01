@@ -25,7 +25,9 @@ MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
 async def get_my_submissions(current_participant: dict = Depends(get_current_participant)):
     submissions_col = db_manager.get_collection("submissions")
     team_id = current_participant["team_id"]
-    subs = await asyncio.to_thread(submissions_col.find, {"team_id": team_id})
+    subs = await asyncio.to_thread(submissions_col.find, {"team_id": team_id}, {"file_data": 0})
+    for s in subs:
+        s.pop("file_data", None)
     return sorted(subs, key=lambda s: s.get("round_number", 0))
 
 
@@ -43,9 +45,14 @@ async def get_team_round_submission(
         )
 
     submissions_col = db_manager.get_collection("submissions")
-    sub = submissions_col.find_one({"team_id": team_id, "round_number": round_number})
+    sub = await asyncio.to_thread(
+        submissions_col.find_one,
+        {"team_id": team_id, "round_number": round_number},
+        {"file_data": 0}
+    )
     if not sub:
         return None
+    sub.pop("file_data", None)
     return sub
 
 
@@ -69,8 +76,14 @@ async def create_or_update_submission(
     submissions_col = db_manager.get_collection("submissions")
     audit_col = db_manager.get_collection("audit_logs")
 
+    # Fetch round, team, and existing submission concurrently in worker threads
+    r, team_doc, existing_sub = await asyncio.gather(
+        asyncio.to_thread(rounds_col.find_one, {"round_number": round_number}),
+        asyncio.to_thread(teams_col.find_one, {"team_id": team_id}),
+        asyncio.to_thread(submissions_col.find_one, {"team_id": team_id, "round_number": round_number}, {"file_data": 0})
+    )
+
     # 1. Check Round Status
-    r = rounds_col.find_one({"round_number": round_number})
     if not r:
         raise HTTPException(status_code=404, detail="Specified round does not exist.")
 
@@ -102,7 +115,6 @@ async def create_or_update_submission(
             pass
 
     # 3. Check Qualification if Round 3
-    team_doc = teams_col.find_one({"team_id": team_id})
     if round_number == 3:
         if not team_doc or not team_doc.get("is_qualified_r3") or team_doc.get("is_eliminated"):
             raise HTTPException(
@@ -111,7 +123,6 @@ async def create_or_update_submission(
             )
 
     # 4. Check single submission rule for Round 1 and Round 2
-    existing_sub = submissions_col.find_one({"team_id": team_id, "round_number": round_number})
     if round_number in (1, 2) and existing_sub:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -213,7 +224,13 @@ async def create_or_update_submission(
         safe_filename = f"{team_id}_r{round_number}_{uuid.uuid4().hex[:8]}{ext}"
         file_record_path = safe_filename
         file_content_type = mimetypes.guess_type(original_filename)[0] or file.content_type or "application/octet-stream"
-        file_base64 = base64.b64encode(file_bytes).decode("utf-8")
+        # Respect MongoDB Atlas 16MB BSON limit: embed <=10MB in MongoDB, store >10MB on disk
+        if file_size_bytes <= 10 * 1024 * 1024:
+            file_base64 = base64.b64encode(file_bytes).decode("utf-8")
+        else:
+            dest_path = settings.UPLOAD_DIR / safe_filename
+            await asyncio.to_thread(dest_path.write_bytes, file_bytes)
+            file_base64 = None
 
     sub_data = {
         "team_id": team_id,
@@ -227,7 +244,6 @@ async def create_or_update_submission(
         "recovery_strategy": recovery_strategy.strip() if recovery_strategy else (existing_sub.get("recovery_strategy") if existing_sub else None),
         "file_path": file_record_path if file_record_path else (existing_sub.get("file_path") if existing_sub else None),
         "file_name": original_filename if original_filename else (existing_sub.get("file_name") if existing_sub else None),
-        "file_data": file_base64 if file_base64 else (existing_sub.get("file_data") if existing_sub else None),
         "file_content_type": file_content_type if file_content_type else (existing_sub.get("file_content_type") if existing_sub else None),
         "file_size": file_size_bytes if file_size_bytes else (existing_sub.get("file_size") if existing_sub else None),
         "submitted_at": now.isoformat(),
@@ -235,12 +251,14 @@ async def create_or_update_submission(
         "score": existing_sub.get("score") if existing_sub else None,
         "feedback": existing_sub.get("feedback") if existing_sub else None
     }
+    if file_base64 is not None:
+        sub_data["file_data"] = file_base64
 
     if existing_sub:
-        submissions_col.update_one({"team_id": team_id, "round_number": round_number}, {"$set": sub_data})
+        await asyncio.to_thread(submissions_col.update_one, {"team_id": team_id, "round_number": round_number}, {"$set": sub_data})
         action = "SUBMISSION_UPDATED"
     else:
-        submissions_col.insert_one(sub_data)
+        await asyncio.to_thread(submissions_col.insert_one, sub_data)
         action = "SUBMISSION_CREATED"
 
     # Audit log
@@ -273,7 +291,10 @@ async def create_or_update_submission(
 @router.get("/download/{filename}")
 async def download_submission_file(filename: str, current_user: dict = Depends(get_current_user)):
     submissions_col = db_manager.get_collection("submissions")
-    sub = submissions_col.find_one({"$or": [{"file_path": filename}, {"file_name": filename}]})
+    sub = await asyncio.to_thread(
+        submissions_col.find_one,
+        {"$or": [{"file_path": filename}, {"file_name": filename}]}
+    )
 
     if sub and sub.get("file_data"):
         is_admin = current_user["role"] == UserRole.ADMIN
@@ -302,7 +323,10 @@ async def download_submission_file(filename: str, current_user: dict = Depends(g
 async def view_submission_file(filename: str):
     """Serve uploaded submission file/photo inline directly from MongoDB Atlas."""
     submissions_col = db_manager.get_collection("submissions")
-    sub = submissions_col.find_one({"$or": [{"file_path": filename}, {"file_name": filename}]})
+    sub = await asyncio.to_thread(
+        submissions_col.find_one,
+        {"$or": [{"file_path": filename}, {"file_name": filename}]}
+    )
 
     if sub and sub.get("file_data"):
         raw_bytes = base64.b64decode(sub["file_data"])

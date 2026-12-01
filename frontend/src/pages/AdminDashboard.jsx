@@ -446,14 +446,14 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
       }
     });
 
-    // Adaptive Admin Sync Heartbeat (paused during live countdowns to guarantee zero lag and prevent state wipe)
+    // Adaptive Admin Sync Heartbeat (paused during live countdowns; real-time events still refresh immediately)
     const adminHeartbeat = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         if (!isGoingLiveRef.current && !isAnnouncing && !winnerAnnouncement?.is_timer_active) {
           loadData(true);
         }
       }
-    }, 5000);
+    }, 10000);
 
     const handleAdminFocus = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -625,25 +625,22 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
       // Record optimistic lock
       recentPublishActionRef.current = { status: true, timestamp: Date.now() };
 
-      // OPTIMISTIC UPDATE IMMEDIATELY
+      // OPTIMISTIC UPDATE IMMEDIATELY across all 3 rounds
       setOverview(prev => {
         if (!prev) return prev;
         const prevRounds = Array.isArray(prev.rounds) ? prev.rounds : [];
-        const updatedRounds = prevRounds.map(r => {
-          if (Number(r.round_number) === Number(roundNumber)) {
-            return { ...r, problem_published: true };
-          }
-          return r;
-        });
+        const updatedRounds = prevRounds.map(r => ({ ...r, problem_published: true }));
         return { ...prev, rounds: updatedRounds };
       });
       setAllocationStats(prev => prev ? ({ ...prev, is_published: true }) : prev);
       setProblemStatements(prev => (prev || []).map(p => ({ ...p, is_published: true })));
-      setSuccessMsg(`Problem statements for Round ${roundNumber} approved & published! Now live to participants.`);
+      setSuccessMsg(`Problem statements approved & published across all 3 rounds! Now live to participants.`);
 
       if (typeof broadcastLocalEvent === 'function') {
-        broadcastLocalEvent('PROBLEM_PUBLISHED', { round_number: roundNumber, problem_published: true });
-        broadcastLocalEvent('ROUND_STATUS_CHANGED', { round_number: roundNumber, problem_published: true });
+        [1, 2, 3].forEach(rn => {
+          broadcastLocalEvent('PROBLEM_PUBLISHED', { round_number: rn, problem_published: true });
+          broadcastLocalEvent('ROUND_STATUS_CHANGED', { round_number: rn, problem_published: true });
+        });
       }
 
       api.admin.publishProblems(roundNumber)
@@ -666,25 +663,22 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
       // Record optimistic lock
       recentPublishActionRef.current = { status: false, timestamp: Date.now() };
 
-      // OPTIMISTIC UPDATE IMMEDIATELY
+      // OPTIMISTIC UPDATE IMMEDIATELY across all 3 rounds
       setOverview(prev => {
         if (!prev) return prev;
         const prevRounds = Array.isArray(prev.rounds) ? prev.rounds : [];
-        const updatedRounds = prevRounds.map(r => {
-          if (Number(r.round_number) === Number(roundNumber)) {
-            return { ...r, problem_published: false };
-          }
-          return r;
-        });
+        const updatedRounds = prevRounds.map(r => ({ ...r, problem_published: false }));
         return { ...prev, rounds: updatedRounds };
       });
       setAllocationStats(prev => prev ? ({ ...prev, is_published: false }) : prev);
       setProblemStatements(prev => (prev || []).map(p => ({ ...p, is_published: false })));
-      setSuccessMsg(`Problem statements for Round ${roundNumber} unpublished.`);
+      setSuccessMsg(`Problem statements unpublished across all rounds.`);
 
       if (typeof broadcastLocalEvent === 'function') {
         broadcastLocalEvent('PROBLEM_UNPUBLISHED', { round_number: roundNumber });
-        broadcastLocalEvent('ROUND_STATUS_CHANGED', { round_number: roundNumber, problem_published: false });
+        [1, 2, 3].forEach(rn => {
+          broadcastLocalEvent('ROUND_STATUS_CHANGED', { round_number: rn, problem_published: false });
+        });
       }
 
       api.admin.unpublishProblems(roundNumber)

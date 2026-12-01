@@ -421,7 +421,7 @@ async def pull_allocations_from_google_script(script_url: Optional[str] = None) 
             "synced_count": synced_count,
             "timestamp": now_iso
         })
-        for r_n in [1, 2]:
+        for r_n in [1, 2, 3]:
             await ws_manager.broadcast("PROBLEM_PUBLISHED", {
                 "round_number": r_n,
                 "problem_published": True,

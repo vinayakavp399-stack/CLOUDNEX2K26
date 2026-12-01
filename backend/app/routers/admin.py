@@ -232,19 +232,17 @@ def compute_winner_and_runner_up():
 
 
 
-@router.get("/overview")
-async def get_admin_overview(current_admin: dict = Depends(get_current_admin)):
+def _build_admin_overview_sync():
     purge_test_grid_teams()
     teams_col = db_manager.get_collection("teams")
     rounds_col = db_manager.get_collection("rounds")
     submissions_col = db_manager.get_collection("submissions")
-    evaluations_col = db_manager.get_collection("evaluations")
 
     # Auto-seed rounds only if rounds collection is empty
     if rounds_col.count_documents({}) == 0:
         seed_database()
 
-    all_teams = teams_col.find()
+    all_teams = teams_col.find({}, {"is_eliminated": 1, "is_qualified_r3": 1})
     total_teams = len(all_teams)
     active_teams = sum(1 for t in all_teams if not t.get("is_eliminated"))
     qualified_teams = sum(1 for t in all_teams if t.get("is_qualified_r3"))
@@ -298,10 +296,10 @@ async def get_admin_overview(current_admin: dict = Depends(get_current_admin)):
     live_rounds = [r for r in all_rounds if r.get("status") == RoundState.LIVE]
     current_live_round = live_rounds[0].get("round_number") if live_rounds else None
 
-    # Submissions count per round
+    # Submissions count per round (project only metadata fields, never fetch file_data)
     subs_per_round = {1: 0, 2: 0, 3: 0}
     pending_evals_count = 0
-    all_subs = submissions_col.find()
+    all_subs = submissions_col.find({}, {"round_number": 1, "score": 1})
     for s in all_subs:
         r_num = s.get("round_number")
         if r_num in subs_per_round:
@@ -331,6 +329,11 @@ async def get_admin_overview(current_admin: dict = Depends(get_current_admin)):
         "rounds": all_rounds,
         "winner_announcement": get_winner_announcement_data()
     }
+
+
+@router.get("/overview")
+async def get_admin_overview(current_admin: dict = Depends(get_current_admin)):
+    return await asyncio.to_thread(_build_admin_overview_sync)
 
 
 @router.post("/rounds/{round_number}/open")
@@ -395,7 +398,7 @@ async def open_round(
 
     # Each round's status is managed independently and remains fixed
     is_reopen = round_doc.get("status") in [RoundState.CLOSED, RoundState.COMPLETED]
-    pub = True if (publish_problem or round_doc.get("problem_published") or round_number in [1, 2]) else False
+    pub = True if (publish_problem or round_doc.get("problem_published") or round_number in [1, 2, 3]) else False
     sub_open = True if round_number in [1, 2] else False
 
     update_payload = {
@@ -411,7 +414,9 @@ async def open_round(
     rounds_col.update_one({"round_number": round_number}, {"$set": update_payload})
 
     if pub:
-        problems_col.update_many({"round_number": round_number}, {"$set": {"is_published": True, "updated_at": now_iso}})
+        for r_n in [1, 2, 3]:
+            rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": True, "updated_at": now_iso}})
+        problems_col.update_many({}, {"$set": {"is_published": True, "updated_at": now_iso}})
 
     # Audit log
     audit_col.insert_one({
@@ -493,7 +498,7 @@ async def reopen_round(
             )
 
     # Each round's status is managed independently and remains fixed
-    pub = True if (publish_problem is True or round_doc.get("problem_published") or round_number in [1, 2]) else False
+    pub = True if (publish_problem is True or round_doc.get("problem_published") or round_number in [1, 2, 3]) else False
     sub_open = True if round_number in [1, 2] else False
 
     update_payload = {
@@ -509,7 +514,9 @@ async def reopen_round(
     rounds_col.update_one({"round_number": round_number}, {"$set": update_payload})
 
     if pub:
-        problems_col.update_many({"round_number": round_number}, {"$set": {"is_published": True, "updated_at": now_iso}})
+        for r_n in [1, 2, 3]:
+            rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": True, "updated_at": now_iso}})
+        problems_col.update_many({}, {"$set": {"is_published": True, "updated_at": now_iso}})
 
     # Audit log
     audit_col.insert_one({
@@ -1058,8 +1065,9 @@ async def publish_round_problems(round_number: int, current_admin: dict = Depend
 
     now_iso = datetime.utcnow().isoformat()
 
-    # Mark rounds 1 and 2 as problem_published (same problem statement pool)
-    rounds_col.update_many({"round_number": {"$in": [1, 2]}}, {"$set": {"problem_published": True, "updated_at": now_iso}})
+    # Mark all 3 rounds as problem_published (same problem statement shared across all 3 rounds)
+    for r_n in [1, 2, 3]:
+        rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": True, "updated_at": now_iso}})
 
     # Mark all problem statements as published
     problems_col.update_many({}, {"$set": {"is_published": True, "updated_at": now_iso}})
@@ -1074,8 +1082,8 @@ async def publish_round_problems(round_number: int, current_admin: dict = Depend
 
     invalidate_rounds_cache()
 
-    # Broadcast real-time notifications to all connected clients
-    for r_n in [1, 2]:
+    # Broadcast real-time notifications to all connected clients across all 3 rounds
+    for r_n in [1, 2, 3]:
         await ws_manager.broadcast("PROBLEM_PUBLISHED", {
             "round_number": r_n,
             "problem_published": True,
@@ -1088,14 +1096,15 @@ async def publish_round_problems(round_number: int, current_admin: dict = Depend
         asyncio.create_task(push_allocations_to_google_script())
     except Exception as sync_err:
         logger.warning(f"Google Sheet auto-sync trigger error: {sync_err}")
-        await ws_manager.broadcast("ROUND_STATUS_CHANGED", {
-            "round_number": r_n,
-            "problem_published": True,
-            "timestamp": now_iso
-        })
+        for r_n in [1, 2, 3]:
+            await ws_manager.broadcast("ROUND_STATUS_CHANGED", {
+                "round_number": r_n,
+                "problem_published": True,
+                "timestamp": now_iso
+            })
 
     return {
-        "message": f"Problem statements for Round {round_number} approved and published to all eligible participants!",
+        "message": "Problem statements approved and published across all 3 rounds!",
         "round_number": round_number,
         "problem_published": True
     }
@@ -1113,8 +1122,9 @@ async def unpublish_round_problems(round_number: int, current_admin: dict = Depe
 
     now_iso = datetime.utcnow().isoformat()
 
-    # Mark rounds 1 and 2 as not published
-    rounds_col.update_many({"round_number": {"$in": [1, 2]}}, {"$set": {"problem_published": False, "updated_at": now_iso}})
+    # Mark all 3 rounds as not published
+    for r_n in [1, 2, 3]:
+        rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": False, "updated_at": now_iso}})
 
     # Mark all problem statements as unpublished
     problems_col.update_many({}, {"$set": {"is_published": False, "updated_at": now_iso}})
@@ -1130,7 +1140,7 @@ async def unpublish_round_problems(round_number: int, current_admin: dict = Depe
     invalidate_rounds_cache()
 
     # Broadcast status change to re-lock view on participant dashboards
-    for r_n in [1, 2]:
+    for r_n in [1, 2, 3]:
         await ws_manager.broadcast("PROBLEM_PUBLISHED", {
             "round_number": r_n,
             "problem_published": False,
@@ -1192,26 +1202,37 @@ async def update_round_problem(
     return {"message": f"Problem statement for Round {round_number} updated successfully."}
 
 
-@router.get("/teams")
-async def get_all_teams_admin(current_admin: dict = Depends(get_current_admin)):
+def _get_all_teams_admin_sync():
     purge_test_grid_teams()
     teams_col = db_manager.get_collection("teams")
     submissions_col = db_manager.get_collection("submissions")
     users_col = db_manager.get_collection("users")
 
-    # Teams should never be auto-seeded; an empty grid is completely valid until participants register.
     teams = teams_col.find()
-    all_subs = submissions_col.find()
-    all_users = users_col.find({"role": UserRole.PARTICIPANT})
+    # Project only needed metadata; never fetch heavy file_data blobs or hashed passwords
+    all_subs = submissions_col.find({}, {"team_id": 1, "round_number": 1})
+    all_users = users_col.find(
+        {"role": UserRole.PARTICIPANT},
+        {
+            "team_id": 1, "active_session": 1, "active_session_token": 1,
+            "email": 1, "created_at": 1, "last_active": 1, "full_name": 1, "id": 1
+        }
+    )
     users_by_team = {u.get("team_id"): u for u in all_users if u.get("team_id")}
+
+    subs_by_team: Dict[str, List[int]] = {}
+    for s in all_subs:
+        tid = s.get("team_id")
+        if tid:
+            subs_by_team.setdefault(tid, []).append(s.get("round_number"))
 
     result = []
     for t in teams:
         t_copy = dict(t)
         t_id = t.get("team_id")
-        t_subs = [s for s in all_subs if s.get("team_id") == t_id]
-        t_copy["submissions_count"] = len(t_subs)
-        t_copy["submitted_rounds"] = [s.get("round_number") for s in t_subs]
+        submitted_rounds = subs_by_team.get(t_id, [])
+        t_copy["submissions_count"] = len(submitted_rounds)
+        t_copy["submitted_rounds"] = submitted_rounds
 
         # Live session and connection status
         user_info = users_by_team.get(t_id) or {}
@@ -1232,6 +1253,11 @@ async def get_all_teams_admin(current_admin: dict = Depends(get_current_admin)):
 
     # Sort by total_score descending
     return sorted(result, key=lambda x: float(x.get("total_score") or 0.0), reverse=True)
+
+
+@router.get("/teams")
+async def get_all_teams_admin(current_admin: dict = Depends(get_current_admin)):
+    return await asyncio.to_thread(_get_all_teams_admin_sync)
 
 
 class TeamCreateAdmin(BaseModel):
@@ -1433,11 +1459,18 @@ async def get_all_submissions_admin(
     round_number: Optional[int] = None,
     current_admin: dict = Depends(get_current_admin)
 ):
-    submissions_col = db_manager.get_collection("submissions")
-    filter_dict = {}
-    if round_number:
-        filter_dict["round_number"] = round_number
-    return submissions_col.find(filter_dict)
+    def _fetch_submissions():
+        submissions_col = db_manager.get_collection("submissions")
+        filter_dict = {}
+        if round_number:
+            filter_dict["round_number"] = round_number
+        # Strictly exclude base64 file_data blobs from list responses (served on-demand via /submissions/file/{filename})
+        docs = submissions_col.find(filter_dict, {"file_data": 0})
+        for d in docs:
+            d.pop("file_data", None)
+        return docs
+
+    return await asyncio.to_thread(_fetch_submissions)
 
 
 @router.get("/evaluations")
@@ -1445,11 +1478,14 @@ async def get_all_evaluations_admin(
     round_number: Optional[int] = None,
     current_admin: dict = Depends(get_current_admin)
 ):
-    evaluations_col = db_manager.get_collection("evaluations")
-    filter_dict = {}
-    if round_number:
-        filter_dict["round_number"] = round_number
-    return evaluations_col.find(filter_dict)
+    def _fetch_evaluations():
+        evaluations_col = db_manager.get_collection("evaluations")
+        filter_dict = {}
+        if round_number:
+            filter_dict["round_number"] = round_number
+        return evaluations_col.find(filter_dict)
+
+    return await asyncio.to_thread(_fetch_evaluations)
 
 
 @router.post("/evaluations")
@@ -1735,8 +1771,7 @@ async def update_allocation_config(payload: AllocationConfigUpdate, current_admi
     return updated_cfg
 
 
-@router.get("/allocation/stats")
-async def get_allocation_stats(current_admin: dict = Depends(get_current_admin)):
+def _get_allocation_stats_sync():
     purge_test_grid_teams()
     teams_col = db_manager.get_collection("teams")
     problems_col = db_manager.get_collection("problem_statements")
@@ -1751,7 +1786,10 @@ async def get_allocation_stats(current_admin: dict = Depends(get_current_admin))
     }
     max_cap = cfg.get("max_teams_per_problem", 5)
 
-    all_teams = teams_col.find()
+    all_teams = teams_col.find({}, {
+        "team_id": 1, "team_name": 1, "institution": 1, "leader_name": 1,
+        "is_eliminated": 1, "assigned_problem_id": 1, "allocated_at": 1
+    })
     total_registered = len(all_teams)
     eligible_teams = [t for t in all_teams if not t.get("is_eliminated")]
     eligible_count = len(eligible_teams)
@@ -1850,6 +1888,11 @@ async def get_allocation_stats(current_admin: dict = Depends(get_current_admin))
         "problems_count": len(problems),
         "problem_distributions": problem_distributions
     }
+
+
+@router.get("/allocation/stats")
+async def get_allocation_stats(current_admin: dict = Depends(get_current_admin)):
+    return await asyncio.to_thread(_get_allocation_stats_sync)
 
 
 @router.post("/allocation/allocate")
@@ -2012,7 +2055,7 @@ async def allocate_problem_statements(
         "teams_count": num_teams,
         "timestamp": now_iso
     })
-    for r_n in [1, 2]:
+    for r_n in [1, 2, 3]:
         await ws_manager.broadcast("PROBLEM_PUBLISHED", {
             "round_number": r_n,
             "problem_published": True,

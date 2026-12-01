@@ -27,15 +27,16 @@ class LeaderboardVisibilitySettings(BaseModel):
 async def get_leaderboard(current_user: Optional[dict] = Depends(get_optional_user)):
     settings_col = db_manager.get_collection("system_settings")
     teams_col = db_manager.get_collection("teams")
+    rounds_col = db_manager.get_collection("rounds")
 
-    config = settings_col.find_one({"key": "leaderboard_config"})
+    config, r3_doc = await asyncio.gather(
+        asyncio.to_thread(settings_col.find_one, {"key": "leaderboard_config"}),
+        asyncio.to_thread(rounds_col.find_one, {"round_number": 3})
+    )
     visibility = config.get("visibility_mode", "LOCKED") if config else "LOCKED"
     freeze_msg = config.get("freeze_message") if config else None
 
     is_admin = current_user and current_user.get("role") == UserRole.ADMIN
-
-    rounds_col = db_manager.get_collection("rounds")
-    r3_doc = rounds_col.find_one({"round_number": 3})
     r3_results_out = bool(r3_doc and r3_doc.get("results_announced"))
 
     # LOCKED: leaderboard not yet released by admin (default state until admin unlocks after R2 or R3 results announced)
@@ -53,7 +54,15 @@ async def get_leaderboard(current_user: Optional[dict] = Depends(get_optional_us
             "standings": []
         }
 
-    all_teams = teams_col.find()
+    all_teams = await asyncio.to_thread(
+        teams_col.find,
+        {},
+        {
+            "team_id": 1, "team_name": 1, "leader_name": 1, "institution": 1,
+            "status": 1, "is_qualified_r3": 1, "is_eliminated": 1,
+            "total_score": 1, "scores_by_round": 1
+        }
+    )
     # Sort descending by total_score
     ranked = sorted(all_teams, key=lambda t: t.get("total_score", 0.0), reverse=True)
 

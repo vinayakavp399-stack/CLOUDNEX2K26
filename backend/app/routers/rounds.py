@@ -35,6 +35,44 @@ async def _get_rounds_and_problems_cached(rounds_col, problems_col):
     return _ROUNDS_CACHE
 
 
+def _resolve_team_problem(all_problems: list, team: Optional[dict], r_num: int) -> Optional[dict]:
+    """Resolve the team's single assigned problem statement shared across Rounds 1, 2, and 3."""
+    if r_num not in (1, 2, 3):
+        return None
+    assigned_pid = team.get("assigned_problem_id") if team else None
+    assigned_pnum = team.get("assigned_problem_number") if team else None
+    problem_doc = None
+    if assigned_pid:
+        problem_doc = next(
+            (p for p in all_problems if p.get("problem_id") == assigned_pid and int(p.get("round_number", 1)) == 1),
+            None
+        ) or next((p for p in all_problems if p.get("problem_id") == assigned_pid), None)
+    if not problem_doc and assigned_pnum:
+        problem_doc = next(
+            (p for p in all_problems if p.get("problem_number") == assigned_pnum and int(p.get("round_number", 1)) == 1),
+            None
+        ) or next((p for p in all_problems if p.get("problem_number") == assigned_pnum), None)
+    return problem_doc
+
+
+def _serialize_problem_statement(problem_doc: Optional[dict], r_num: int) -> Optional[dict]:
+    if not problem_doc:
+        return None
+    return {
+        "problem_id": problem_doc.get("problem_id", f"PS-{r_num}"),
+        "problem_number": problem_doc.get("problem_number", r_num),
+        "title": problem_doc.get("title"),
+        "tagline": problem_doc.get("tagline"),
+        "scenario": problem_doc.get("scenario"),
+        "description": problem_doc.get("description"),
+        "functional_requirements": problem_doc.get("functional_requirements", []),
+        "technical_constraints": problem_doc.get("technical_constraints", []),
+        "deliverables": problem_doc.get("deliverables", []),
+        "evaluation_criteria": problem_doc.get("evaluation_criteria", []),
+        "attachments": problem_doc.get("attachments", [])
+    }
+
+
 @router.get("")
 async def get_all_rounds(current_user: Optional[dict] = Depends(get_current_user)):
     rounds_col = db_manager.get_collection("rounds")
@@ -55,6 +93,7 @@ async def get_all_rounds(current_user: Optional[dict] = Depends(get_current_user
 
     response_rounds = []
     now_dt = datetime.utcnow()
+    r1_ref = next((item for item in all_rounds if int(item.get("round_number", 0)) == 1), None) or {}
     for r in all_rounds:
         r_num = r.get("round_number")
         # Auto-close if round is live and deadline has expired
@@ -207,60 +246,32 @@ async def get_all_rounds(current_user: Optional[dict] = Depends(get_current_user
                 r_dict["lock_reason"] = "Round 3 selections are sealed and pending steward announcement."
 
         # Check problem statement visibility
-        if r_num in [1, 2]:
-            assigned_pid = team.get("assigned_problem_id") if team else None
-            assigned_pnum = team.get("assigned_problem_number") if team else None
-            problem_doc = None
-            if assigned_pid:
-                # Prioritize problem statement explicitly belonging to this round
-                problem_doc = next((p for p in all_problems if p.get("problem_id") == assigned_pid and int(p.get("round_number", 1)) == r_num), None)
-                if not problem_doc and r_num == 1:
-                    problem_doc = next((p for p in all_problems if p.get("problem_id") == assigned_pid), None)
-            if not problem_doc and assigned_pnum:
-                problem_doc = next((p for p in all_problems if p.get("problem_number") == assigned_pnum and int(p.get("round_number", 1)) == r_num), None)
-                if not problem_doc and r_num == 1:
-                    problem_doc = next((p for p in all_problems if p.get("problem_number") == assigned_pnum), None)
-            
-            # Fallback to the official problem statement for Round 2 only (single shared scenario)
-            if not problem_doc and r_num == 2:
-                problem_doc = (
-                    next((p for p in all_problems if int(p.get("round_number", 1)) == 2 and p.get("is_published")), None)
-                    or next((p for p in all_problems if int(p.get("round_number", 1)) == 2), None)
-                )
-        else:
-            # Round 3 does not have a problem statement section (only selection status is shown)
-            problem_doc = None
+        problem_doc = _resolve_team_problem(all_problems, team, r_num)
         
         if is_admin:
             # Admin sees problem statement for review
             r_dict["problem_statement"] = problem_doc
         else:
-            # Participant visibility enforcement - all registered teams see released problem statement
-            can_see_problem = False
-            
-            if r_num in [1, 2]:
-                is_released = bool(
-                    r.get("problem_published", False) or
-                    r.get("status") == RoundState.LIVE or
-                    (problem_doc and problem_doc.get("is_published", False))
-                )
+            # Participant visibility enforcement: once published before Round 1, all 3 rounds share the same problem statement
+            is_released = bool(
+                r1_ref.get("problem_published", False) or
+                r1_ref.get("status") == RoundState.LIVE or
+                r.get("problem_published", False) or
+                r.get("status") == RoundState.LIVE or
+                (problem_doc and problem_doc.get("is_published", False))
+            )
 
-                if not is_released:
-                    can_see_problem = False
-                    r_dict["lock_reason"] = "Problem statement has not yet been released."
-                    r_dict["allocation_status"] = "NOT_RELEASED"
-                else:
-                    if problem_doc:
-                        can_see_problem = True
-                        r_dict["allocation_status"] = "RELEASED"
-                    else:
-                        can_see_problem = False
-                        r_dict["lock_reason"] = "Problem statement has not yet been released."
-                        r_dict["allocation_status"] = "NOT_RELEASED"
+            can_see_problem = bool(is_released and problem_doc)
+            if can_see_problem:
+                r_dict["allocation_status"] = "RELEASED"
+                r_dict["problem_statement"] = _serialize_problem_statement(problem_doc, r_num)
             else:
-                # Round 3 (Final Lap): No PS section, only selection status
-                can_see_problem = False
+                r_dict["allocation_status"] = "NOT_RELEASED"
                 r_dict["problem_statement"] = None
+                if r_num != 3:
+                    r_dict["lock_reason"] = "Problem statement has not yet been released."
+
+            if r_num == 3:
                 if team:
                     if team.get("is_eliminated"):
                         r_dict["selection_status"] = "ELIMINATED"
@@ -275,23 +286,6 @@ async def get_all_rounds(current_user: Optional[dict] = Depends(get_current_user
                     r_dict["selection_status"] = "PENDING"
                     r_dict["lock_reason"] = "Round 3 qualifiers will be announced after Round 2 evaluations."
 
-            if can_see_problem and problem_doc:
-                r_dict["problem_statement"] = {
-                    "problem_id": problem_doc.get("problem_id", f"PS-{r_num}"),
-                    "problem_number": problem_doc.get("problem_number", r_num),
-                    "title": problem_doc.get("title"),
-                    "tagline": problem_doc.get("tagline"),
-                    "scenario": problem_doc.get("scenario"),
-                    "description": problem_doc.get("description"),
-                    "functional_requirements": problem_doc.get("functional_requirements", []),
-                    "technical_constraints": problem_doc.get("technical_constraints", []),
-                    "deliverables": problem_doc.get("deliverables", []),
-                    "evaluation_criteria": problem_doc.get("evaluation_criteria", []),
-                    "attachments": problem_doc.get("attachments", [])
-                }
-            else:
-                r_dict["problem_statement"] = None
-
         response_rounds.append(r_dict)
 
     return response_rounds
@@ -303,21 +297,23 @@ async def get_round_detail(round_number: int, current_user: Optional[dict] = Dep
     problems_col = db_manager.get_collection("problem_statements")
     teams_col = db_manager.get_collection("teams")
 
-    r = rounds_col.find_one({"round_number": round_number})
+    raw_rounds, all_problems = await _get_rounds_and_problems_cached(rounds_col, problems_col)
+    r = next((dict(item) for item in raw_rounds if int(item.get("round_number", 0)) == round_number), None)
     if not r:
         raise HTTPException(status_code=404, detail="Round not found")
 
     is_admin = current_user and current_user.get("role") == UserRole.ADMIN
     team = None
     if current_user and current_user.get("role") == UserRole.PARTICIPANT and current_user.get("team_id"):
-        team = teams_col.find_one({"team_id": current_user["team_id"]})
+        team = await asyncio.to_thread(teams_col.find_one, {"team_id": current_user["team_id"]})
 
     now_dt = datetime.utcnow()
     if r.get("status") == "LIVE" and r.get("deadline"):
         try:
             deadline_dt = datetime.fromisoformat(r["deadline"].replace("Z", "+00:00")).replace(tzinfo=None)
             if now_dt >= deadline_dt:
-                rounds_col.update_one(
+                await asyncio.to_thread(
+                    rounds_col.update_one,
                     {"round_number": round_number},
                     {"$set": {"status": "CLOSED", "is_active": False, "updated_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")}}
                 )
@@ -325,10 +321,11 @@ async def get_round_detail(round_number: int, current_user: Optional[dict] = Dep
                 r["is_active"] = False
 
                 if round_number == 1:
-                    r2_doc = rounds_col.find_one({"round_number": 2})
+                    r2_doc = next((item for item in raw_rounds if int(item.get("round_number", 0)) == 2), None)
                     if r2_doc and r2_doc.get("status") not in ["LIVE", "CLOSED", "COMPLETED"]:
                         r2_deadline = now_dt + timedelta(minutes=210)
-                        rounds_col.update_one(
+                        await asyncio.to_thread(
+                            rounds_col.update_one,
                             {"round_number": 2},
                             {"$set": {
                                 "status": "LIVE",
@@ -341,7 +338,12 @@ async def get_round_detail(round_number: int, current_user: Optional[dict] = Dep
                                 "updated_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
                             }}
                         )
-                        problems_col.update_many({"round_number": 2}, {"$set": {"is_published": True, "updated_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")}})
+                        await asyncio.to_thread(
+                            problems_col.update_many,
+                            {"round_number": 2},
+                            {"$set": {"is_published": True, "updated_at": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")}}
+                        )
+                        invalidate_rounds_cache()
         except Exception:
             pass
 
@@ -363,52 +365,28 @@ async def get_round_detail(round_number: int, current_user: Optional[dict] = Dep
         "results_held": r.get("results_held", False)
     }
 
-    if round_number in [1, 2]:
-        assigned_pid = team.get("assigned_problem_id") if team else None
-        assigned_pnum = team.get("assigned_problem_number") if team else None
-        if assigned_pid:
-            problem_doc = problems_col.find_one({"problem_id": assigned_pid})
-        elif assigned_pnum:
-            problem_doc = problems_col.find_one({"problem_number": assigned_pnum})
-        else:
-            problem_doc = None
-
-        # Fallback to the official problem statement for Round 2 only (single shared scenario)
-        if not problem_doc and round_number == 2:
-            problem_doc = problems_col.find_one({"round_number": 2, "is_published": True}) or problems_col.find_one({"round_number": 2})
-    else:
-        # Round 3 does not have a problem statement section
-        problem_doc = None
+    problem_doc = _resolve_team_problem(all_problems, team, round_number)
 
     if is_admin:
         r_dict["problem_statement"] = problem_doc
     else:
-        can_see = False
-        if round_number in [1, 2]:
-            r1_doc = rounds_col.find_one({"round_number": 1}) or {}
-            is_released = bool(
-                r1_doc.get("problem_published", False) or
-                r1_doc.get("status") == RoundState.LIVE or
-                r.get("problem_published", False) or
-                r.get("status") == RoundState.LIVE or
-                (problem_doc and problem_doc.get("is_published", False))
-            )
-
-            if not is_released:
-                can_see = False
-                r_dict["lock_reason"] = "Problem statement has not yet been released."
-                r_dict["allocation_status"] = "NOT_RELEASED"
-            else:
-                if problem_doc:
-                    can_see = True
-                    r_dict["allocation_status"] = "RELEASED"
-                else:
-                    can_see = False
-                    r_dict["lock_reason"] = "Problem statement has not yet been released."
-                    r_dict["allocation_status"] = "NOT_RELEASED"
+        r1_doc = next((item for item in raw_rounds if int(item.get("round_number", 0)) == 1), None) or {}
+        is_released = bool(
+            r1_doc.get("problem_published", False) or
+            r1_doc.get("status") == RoundState.LIVE or
+            r.get("problem_published", False) or
+            r.get("status") == RoundState.LIVE or
+            (problem_doc and problem_doc.get("is_published", False))
+        )
+        can_see = bool(is_released and problem_doc)
+        if can_see:
+            r_dict["allocation_status"] = "RELEASED"
         else:
-            can_see = False
-            r_dict["problem_statement"] = None
+            r_dict["allocation_status"] = "NOT_RELEASED"
+            if round_number in [1, 2]:
+                r_dict["lock_reason"] = "Problem statement has not yet been released."
+
+        if round_number == 3:
             now_dt = datetime.utcnow()
             announcement_time = r.get("results_announcement_time")
             is_timer_expired = False
@@ -429,7 +407,8 @@ async def get_round_detail(round_number: int, current_user: Optional[dict] = Dep
 
             if r.get("results_timer_active") and is_timer_expired and not is_held:
                 try:
-                    rounds_col.update_one(
+                    await asyncio.to_thread(
+                        rounds_col.update_one,
                         {"round_number": 3},
                         {"$set": {
                             "selection_revealed": True,
@@ -495,21 +474,6 @@ async def get_round_detail(round_number: int, current_user: Optional[dict] = Dep
                 r_dict["user_access"] = "PENDING_ANNOUNCEMENT"
                 r_dict["lock_reason"] = "Round 3 selection announcement is currently sealed / held by race control."
 
-        if can_see and problem_doc:
-            r_dict["problem_statement"] = {
-                "problem_id": problem_doc.get("problem_id", f"PS-{round_number}"),
-                "problem_number": problem_doc.get("problem_number", round_number),
-                "title": problem_doc.get("title"),
-                "tagline": problem_doc.get("tagline"),
-                "scenario": problem_doc.get("scenario"),
-                "description": problem_doc.get("description"),
-                "functional_requirements": problem_doc.get("functional_requirements", []),
-                "technical_constraints": problem_doc.get("technical_constraints", []),
-                "deliverables": problem_doc.get("deliverables", []),
-                "evaluation_criteria": problem_doc.get("evaluation_criteria", []),
-                "attachments": problem_doc.get("attachments", [])
-            }
-        else:
-            r_dict["problem_statement"] = None
+        r_dict["problem_statement"] = _serialize_problem_statement(problem_doc, round_number) if can_see else None
 
     return r_dict

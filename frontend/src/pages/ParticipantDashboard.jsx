@@ -353,11 +353,12 @@ export default function ParticipantDashboard({ onLogout }) {
   useEffect(() => { userRef.current = user; }, [user]);
   useEffect(() => { teamRef.current = team; }, [team]);
 
-  // Proactive session heartbeat to immediately enforce single-device limit
+  // Backup session heartbeat (primary single-device enforcement is 0ms via /events/poll FORCE_LOGOUT)
   useEffect(() => {
     let unmounted = false;
     const verifySession = async () => {
       if (unmounted) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       try {
         await api.auth.me();
       } catch (err) {
@@ -367,7 +368,7 @@ export default function ParticipantDashboard({ onLogout }) {
       }
     };
 
-    const intervalId = setInterval(verifySession, 5000);
+    const intervalId = setInterval(verifySession, 45000);
     const handleFocus = () => { verifySession(); };
     window.addEventListener('focus', handleFocus);
 
@@ -469,23 +470,17 @@ export default function ParticipantDashboard({ onLogout }) {
         refreshProfile();
       }
 
-      // 4. INSTANT PROBLEM PUBLISHED (0ms)
+      // 4. INSTANT PROBLEM PUBLISHED (0ms) — applies across all 3 rounds
       if (event.type === 'PROBLEM_PUBLISHED' && event.data) {
-        const pubRound = Number(event.data.round_number);
         setRounds(prevRounds => {
           if (!Array.isArray(prevRounds)) return prevRounds;
-          const updated = prevRounds.map(r => {
-            if (Number(r.round_number) === pubRound || !event.data.round_number) {
-              const isPub = Boolean(event.data.problem_published);
-              return {
-                ...r,
-                problem_published: isPub,
-                allocation_status: isPub ? 'RELEASED' : 'NOT_RELEASED',
-                ...(event.data.problem_statement ? { problem_statement: event.data.problem_statement } : {})
-              };
-            }
-            return r;
-          });
+          const isPub = Boolean(event.data.problem_published);
+          const updated = prevRounds.map(r => ({
+            ...r,
+            problem_published: isPub,
+            allocation_status: isPub ? 'RELEASED' : 'NOT_RELEASED',
+            ...(event.data.problem_statement ? { problem_statement: event.data.problem_statement } : {})
+          }));
           try { sessionStorage.setItem('cloudnex_cached_rounds', JSON.stringify(updated)); } catch {}
           return updated;
         });
@@ -1139,87 +1134,100 @@ export default function ParticipantDashboard({ onLogout }) {
         />
 
         {/* Selected Round Work Desk */}
-        {selectedRoundNumber === 3 ? (
-          /* Round 3: Submission Removed. Full-Width Animated Video-Style Celebration or Countdown Notice */
-          <div ref={round3SectionRef} id="round3-announcement-section" className="w-full scroll-mt-8">
-            <Round3Celebration
-              isQualified={isQualifiedR3}
-              isEliminated={isEliminated}
-              team={team}
-              user={user}
-              teamId={teamId}
-              resultsAnnouncementTime={
-                (winnerAnnouncement?.is_timer_active && !winnerAnnouncement?.is_announced)
-                  ? winnerAnnouncement?.announcement_time
-                  : round3?.results_announcement_time
-              }
-              resultsTimerActive={
-                (winnerAnnouncement?.is_timer_active && !winnerAnnouncement?.is_announced)
-                  ? true
-                  : round3?.results_timer_active
-              }
-              resultsAnnounced={
-                (winnerAnnouncement?.is_timer_active && !winnerAnnouncement?.is_announced)
-                  ? false
-                  : (round3?.results_announced || isSelectionRevealed || Boolean(winnerAnnouncement?.is_announced))
-              }
-              isWinnerTimer={Boolean(winnerAnnouncement?.is_timer_active && !winnerAnnouncement?.is_announced)}
-              winnerAnnouncement={winnerAnnouncement}
-              onAnnounced={fetchData}
-            />
-          </div>
-        ) : (
+        {(() => {
+          const sharedProblemStatement =
+            activeRound?.problem_statement ||
+            rounds.find(r => r.round_number === 1)?.problem_statement ||
+            null;
+
+          const problemStatementCard = (
+            <div className="racing-card rounded-2xl p-6 sm:p-8 border border-white/10 shadow-2xl">
+              <div className="flex items-center justify-between pb-4 border-b border-white/10 mb-6">
+                <div className="flex items-center space-x-3">
+                  <span className="w-3 h-3 rounded-full bg-red-600" />
+                  <span className="font-race font-bold text-lg text-white">
+                    PROBLEM STATEMENT
+                  </span>
+                </div>
+
+                <div className="text-xs font-mono-code text-slate-400">
+                  STATUS: <strong className="text-white">{activeRound.status}</strong>
+                </div>
+              </div>
+
+              {/* Problem Statement Content (Shared across all 3 rounds once published before Round 1) */}
+              {sharedProblemStatement ? (
+                <div className="space-y-4">
+                  <div>
+                    <h3 className="font-race text-xl sm:text-2xl font-black text-white tracking-wide">
+                      {sharedProblemStatement.title}
+                    </h3>
+                  </div>
+
+                  <div className="p-4 sm:p-5 rounded-xl bg-slate-950/80 border border-white/5 text-sm text-slate-300 leading-relaxed font-sans">
+                    <p className="whitespace-pre-line leading-relaxed">
+                      {sharedProblemStatement.description || sharedProblemStatement.scenario}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="py-12 px-6 text-center space-y-4">
+                  <div className="w-16 h-16 rounded-full mx-auto flex items-center justify-center border bg-amber-950/40 border-amber-500/50 text-amber-400 shadow-lg shadow-amber-950/50">
+                    <Clock className="w-8 h-8 text-amber-400 animate-pulse" />
+                  </div>
+
+                  <h4 className="font-race text-xl font-bold text-white">
+                    Problem statement has not yet been released.
+                  </h4>
+                  <p className="text-xs text-slate-400 max-w-md mx-auto font-mono-code leading-relaxed">
+                    {activeRound.lock_reason || 'Problem statements remain confidential until approved and published by Race Control.'}
+                  </p>
+                </div>
+              )}
+            </div>
+          );
+
+          if (selectedRoundNumber === 3) {
+            return (
+              <div ref={round3SectionRef} id="round3-announcement-section" className="w-full scroll-mt-8">
+                <Round3Celebration
+                  isQualified={isQualifiedR3}
+                  isEliminated={isEliminated}
+                  team={team}
+                  user={user}
+                  teamId={teamId}
+                  resultsAnnouncementTime={
+                    (winnerAnnouncement?.is_timer_active && !winnerAnnouncement?.is_announced)
+                      ? winnerAnnouncement?.announcement_time
+                      : round3?.results_announcement_time
+                  }
+                  resultsTimerActive={
+                    (winnerAnnouncement?.is_timer_active && !winnerAnnouncement?.is_announced)
+                      ? true
+                      : round3?.results_timer_active
+                  }
+                  resultsAnnounced={
+                    (winnerAnnouncement?.is_timer_active && !winnerAnnouncement?.is_announced)
+                      ? false
+                      : (round3?.results_announced || isSelectionRevealed || Boolean(winnerAnnouncement?.is_announced))
+                  }
+                  isWinnerTimer={Boolean(winnerAnnouncement?.is_timer_active && !winnerAnnouncement?.is_announced)}
+                  winnerAnnouncement={winnerAnnouncement}
+                  onAnnounced={fetchData}
+                />
+              </div>
+            );
+          }
+
+          return (
           /* Rounds 1 & 2: Two-Column Work Desk (Problem Statement & Solution Submission) */
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             
-            {/* Left Column: Shared Problem Statement for Rounds 1 & 2 (7 Cols) */}
+            {/* Left Column: Shared Problem Statement across All 3 Rounds (7 Cols) */}
             <div className="lg:col-span-7 space-y-6">
 
               {/* 1. Problem Statement Card (Comes First) */}
-              <div className="racing-card rounded-2xl p-6 sm:p-8 border border-white/10 shadow-2xl">
-                <div className="flex items-center justify-between pb-4 border-b border-white/10 mb-6">
-                  <div className="flex items-center space-x-3">
-                    <span className="w-3 h-3 rounded-full bg-red-600" />
-                    <span className="font-race font-bold text-lg text-white">
-                      PROBLEM STATEMENT
-                    </span>
-                  </div>
-
-                  <div className="text-xs font-mono-code text-slate-400">
-                    STATUS: <strong className="text-white">{activeRound.status}</strong>
-                  </div>
-                </div>
-
-                {/* Problem Statement Content (Only Title and Description) */}
-                {activeRound.problem_statement ? (
-                  <div className="space-y-4">
-                    <div>
-                      <h3 className="font-race text-xl sm:text-2xl font-black text-white tracking-wide">
-                        {activeRound.problem_statement.title}
-                      </h3>
-                    </div>
-
-                    <div className="p-4 sm:p-5 rounded-xl bg-slate-950/80 border border-white/5 text-sm text-slate-300 leading-relaxed font-sans">
-                      <p className="whitespace-pre-line leading-relaxed">
-                        {activeRound.problem_statement.description || activeRound.problem_statement.scenario}
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="py-12 px-6 text-center space-y-4">
-                    <div className="w-16 h-16 rounded-full mx-auto flex items-center justify-center border bg-amber-950/40 border-amber-500/50 text-amber-400 shadow-lg shadow-amber-950/50">
-                      <Clock className="w-8 h-8 text-amber-400 animate-pulse" />
-                    </div>
-
-                    <h4 className="font-race text-xl font-bold text-white">
-                      Problem statement has not yet been released.
-                    </h4>
-                    <p className="text-xs text-slate-400 max-w-md mx-auto font-mono-code leading-relaxed">
-                      {activeRound.lock_reason || 'Problem statements remain confidential until approved and published by Race Control.'}
-                    </p>
-                  </div>
-                )}
-              </div>
+              {problemStatementCard}
 
               {/* 2. Round Objective & Key Deliverables Card (Comes Next) */}
               <div className="racing-card rounded-2xl p-6 border border-white/10 shadow-2xl space-y-4">
@@ -1659,7 +1667,8 @@ export default function ParticipantDashboard({ onLogout }) {
             </div>
           </div>
         </div>
-      )}
+          );
+        })()}
 
       {/* Rules & Regulations Modal for Participants */}
       <RulesAndRegulationsModal

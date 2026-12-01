@@ -1,9 +1,18 @@
 import asyncio
+import base64
+import calendar
 from datetime import datetime, timedelta
+import hashlib
+import hmac
+import json
+import time
 from typing import Optional
 import re
 import bcrypt
-import jwt
+try:
+    import jwt
+except (ImportError, OSError):
+    jwt = None
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from app.config import settings
@@ -36,6 +45,49 @@ def get_password_hash(password: str) -> str:
     return bcrypt.hashpw(password.encode('utf-8'), salt).decode('utf-8')
 
 
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(segment: str) -> bytes:
+    pad = "=" * (-len(segment) % 4)
+    return base64.urlsafe_b64decode(segment + pad)
+
+
+def _hs256_encode(payload: dict, secret: str) -> str:
+    clean = {}
+    for k, v in payload.items():
+        if isinstance(v, datetime):
+            clean[k] = int(calendar.timegm(v.utctimetuple()))
+        else:
+            clean[k] = v
+    header_b64 = _b64url_encode(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode("utf-8"))
+    payload_b64 = _b64url_encode(json.dumps(clean, separators=(",", ":"), default=str).encode("utf-8"))
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    sig = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    return f"{header_b64}.{payload_b64}.{_b64url_encode(sig)}"
+
+
+def _hs256_decode(token: str, secret: str) -> Optional[dict]:
+    parts = token.split(".")
+    if len(parts) != 3:
+        return None
+    header_b64, payload_b64, sig_b64 = parts
+    header = json.loads(_b64url_decode(header_b64))
+    if header.get("alg") != "HS256":
+        return None
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    expected_sig = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    actual_sig = _b64url_decode(sig_b64)
+    if not hmac.compare_digest(expected_sig, actual_sig):
+        return None
+    payload = json.loads(_b64url_decode(payload_b64))
+    exp = payload.get("exp")
+    if exp is not None and time.time() > float(exp):
+        return None
+    return payload
+
+
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
     if expires_delta:
@@ -43,14 +95,16 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     else:
         expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-    return encoded_jwt
+    if jwt is not None:
+        return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    return _hs256_encode(to_encode, settings.SECRET_KEY)
 
 
 def decode_token(token: str) -> Optional[dict]:
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        return payload
+        if jwt is not None:
+            return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        return _hs256_decode(token, settings.SECRET_KEY)
     except Exception:
         return None
 
@@ -120,6 +174,15 @@ def check_participant_session(team_id: str, session_id: str) -> bool:
     return True
 
 
+async def _get_user_async(username: str) -> Optional[dict]:
+    now = datetime.utcnow().timestamp()
+    if username in _user_cache:
+        user_data, ts = _user_cache[username]
+        if now - ts < _USER_CACHE_TTL:
+            return user_data
+    return await asyncio.to_thread(_get_user_from_cache_or_db, username)
+
+
 async def get_optional_user(token: Optional[str] = Depends(oauth2_scheme)) -> Optional[dict]:
     if not token:
         return None
@@ -129,7 +192,7 @@ async def get_optional_user(token: Optional[str] = Depends(oauth2_scheme)) -> Op
     username: str = payload.get("sub")
     if not username:
         return None
-    return _get_user_from_cache_or_db(username)
+    return await _get_user_async(username)
 
 
 async def get_current_user(token: Optional[str] = Depends(oauth2_scheme)):
@@ -151,11 +214,11 @@ async def get_current_user(token: Optional[str] = Depends(oauth2_scheme)):
     if username is None or role is None:
         raise credentials_exception
 
-    user = _get_user_from_cache_or_db(username)
+    user = await _get_user_async(username)
     # If the token has role 'admin' and user wasn't found by previous username
     if user is None and role == UserRole.ADMIN:
         users_col = db_manager.get_collection("users")
-        admin_doc = users_col.find_one({"role": UserRole.ADMIN})
+        admin_doc = await asyncio.to_thread(users_col.find_one, {"role": UserRole.ADMIN})
         if admin_doc:
             user = {
                 "username": admin_doc["username"],

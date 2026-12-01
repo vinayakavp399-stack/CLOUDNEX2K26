@@ -128,7 +128,10 @@ async function request(endpoint, options = {}) {
   }
 
   if (!response.ok) {
-    const errorMsg = (data && data.detail) || (typeof data === 'string' ? data : 'API Request failed');
+    const rawDetail = (data && data.detail) || (typeof data === 'string' && data.trim() ? data.trim() : '');
+    const errorMsg = rawDetail || (response.status >= 500
+      ? `Backend server unreachable or error (HTTP ${response.status}). Ensure backend is running.`
+      : `Request failed (HTTP ${response.status})`);
     const err = new Error(errorMsg);
     err.status = response.status;
     err.data = data;

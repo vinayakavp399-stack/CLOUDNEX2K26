@@ -20,7 +20,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-07",
+    "assigned_problem_number": 7,
+    "assigned_problem_title": "Live 4K Ultra-HD Onboard Video Streaming & Edge CDN Fabric"
   },
   {
     "_id": "6b0d48a86eca84f0c5cd066b",
@@ -43,7 +48,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-06",
+    "assigned_problem_number": 6,
+    "assigned_problem_title": "Chaos Engineering & Red-Flag Circuit Disaster Recovery"
   },
   {
     "_id": "6b0d491d6eca84f0c5cd066d",
@@ -66,7 +76,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-13",
+    "assigned_problem_number": 13,
+    "assigned_problem_title": "FIA Race Steward AI Video Analytics & Track-Limit Infringement Engine"
   },
   {
     "_id": "6b0d49746eca84f0c5cd0671",
@@ -89,7 +104,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-09",
+    "assigned_problem_number": 9,
+    "assigned_problem_title": "AI-Driven Tire Degradation & Weather Predictive Microservices"
   },
   {
     "_id": "6b0d49ae6eca84f0c5cd0673",
@@ -112,7 +132,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-10",
+    "assigned_problem_number": 10,
+    "assigned_problem_title": "Grand Prix Ticket Rush: DDoS-Resilient Serverless Microservices"
   },
   {
     "_id": "6b0d4a0c6eca84f0c5cd0675",
@@ -135,7 +160,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-19",
+    "assigned_problem_number": 19,
+    "assigned_problem_title": "Race Control Distributed Multi-Camera Track Limits & Acoustic Curb Telemetry Engine"
   },
   {
     "_id": "6b0d4a856eca84f0c5cd0677",
@@ -158,7 +188,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-08",
+    "assigned_problem_number": 8,
+    "assigned_problem_title": "Sustainable Cloud FinOps & Dynamic Green Compute Autoscaler"
   },
   {
     "_id": "6b0d4aff6eca84f0c5cd0679",
@@ -181,7 +216,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-02",
+    "assigned_problem_number": 2,
+    "assigned_problem_title": "Pit-Wall Real-Time Race Strategy & AI Telemetry Copilot"
   },
   {
     "_id": "6b0d4b896eca84f0c5cd067b",
@@ -204,7 +244,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-02",
+    "assigned_problem_number": 2,
+    "assigned_problem_title": "Pit-Wall Real-Time Race Strategy & AI Telemetry Copilot"
   },
   {
     "_id": "6b0d4c276eca84f0c5cd067d",
@@ -227,7 +272,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-15",
+    "assigned_problem_number": 15,
+    "assigned_problem_title": "Grand Prix Hybrid Energy Recovery (ERS-K / ERS-H) Predictive Cloud Optimizer"
   },
   {
     "_id": "6b0d4c8a6eca84f0c5cd067f",
@@ -250,7 +300,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-05",
+    "assigned_problem_number": 5,
+    "assigned_problem_title": "Zero-Trust Pit Lane Edge Security & Telemetry Encryption Mesh"
   },
   {
     "_id": "6b0d4cb86eca84f0c5cd0681",
@@ -273,7 +328,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-12",
+    "assigned_problem_number": 12,
+    "assigned_problem_title": "Grand Prix Global Supply Chain & Budget-Cap Asset Tracking ERP"
   },
   {
     "_id": "6b0d4cd66eca84f0c5cd0683",
@@ -296,7 +356,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-11",
+    "assigned_problem_number": 11,
+    "assigned_problem_title": "Autonomous Pit-Stop Computer Vision & Pneumatic Telemetry Edge Mesh"
   },
   {
     "_id": "6b0d4dd86eca84f0c5cd0685",
@@ -319,7 +384,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-08",
+    "assigned_problem_number": 8,
+    "assigned_problem_title": "Sustainable Cloud FinOps & Dynamic Green Compute Autoscaler"
   },
   {
     "_id": "6b0d4e366eca84f0c5cd0687",
@@ -342,7 +412,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-04",
+    "assigned_problem_number": 4,
+    "assigned_problem_title": "Autonomous Aerodynamic Simulation & Cloud HPC Grid"
   },
   {
     "_id": "6b0d4e826eca84f0c5cd0689",
@@ -365,7 +440,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-01",
+    "assigned_problem_number": 1,
+    "assigned_problem_title": "Global F1 Telemetry Ingestion Mesh & Live Fan Hub"
   },
   {
     "_id": "6b0d4ebd6eca84f0c5cd068b",
@@ -388,7 +468,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-03",
+    "assigned_problem_number": 3,
+    "assigned_problem_title": "High-Frequency Grand Prix Lap Timing & Multi-Region Synchronization"
   },
   {
     "_id": "6b0d4ee36eca84f0c5cd068d",
@@ -411,7 +496,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-03",
+    "assigned_problem_number": 3,
+    "assigned_problem_title": "High-Frequency Grand Prix Lap Timing & Multi-Region Synchronization"
   },
   {
     "_id": "6b0d4f076eca84f0c5cd068f",
@@ -434,7 +524,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-20",
+    "assigned_problem_number": 20,
+    "assigned_problem_title": "Pit-to-Car Multi-Channel Encrypted Radio & Acoustic AI Speech-to-Telemetry Synthesizer"
   },
   {
     "_id": "6b0d4f59a1c83d7aabda36e6",
@@ -457,7 +552,12 @@
     "is_qualified_r3": false,
     "scores_by_round": {},
     "status": "ACTIVE",
-    "allocation_source": "GOOGLE_FORMS_BACKUP"
+    "allocation_source": "GOOGLE_FORMS_BACKUP",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-06",
+    "assigned_problem_number": 6,
+    "assigned_problem_title": "Chaos Engineering & Red-Flag Circuit Disaster Recovery"
   },
   {
     "_id": "6b0d4fcca1c83d7aabda36e8",
@@ -480,7 +580,12 @@
     "is_qualified_r3": false,
     "scores_by_round": {},
     "status": "ACTIVE",
-    "allocation_source": "GOOGLE_FORMS_BACKUP"
+    "allocation_source": "GOOGLE_FORMS_BACKUP",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-17",
+    "assigned_problem_number": 17,
+    "assigned_problem_title": "Autonomous Safety Car & Virtual Safety Car (VSC) Speed Delta Compliance Cloud Monitor"
   },
   {
     "_id": "6b0d4fdca1c83d7aabda36ea",
@@ -503,7 +608,12 @@
     "is_qualified_r3": false,
     "scores_by_round": {},
     "status": "ACTIVE",
-    "allocation_source": "GOOGLE_FORMS_BACKUP"
+    "allocation_source": "GOOGLE_FORMS_BACKUP",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-12",
+    "assigned_problem_number": 12,
+    "assigned_problem_title": "Grand Prix Global Supply Chain & Budget-Cap Asset Tracking ERP"
   },
   {
     "_id": "6b0d5038a1c83d7aabda36ec",
@@ -526,7 +636,12 @@
     "is_qualified_r3": false,
     "scores_by_round": {},
     "status": "ACTIVE",
-    "allocation_source": "GOOGLE_FORMS_BACKUP"
+    "allocation_source": "GOOGLE_FORMS_BACKUP",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-14",
+    "assigned_problem_number": 14,
+    "assigned_problem_title": "Connected Cockpit Biometrics & Driver Cognitive Fatigue Telemetry"
   },
   {
     "_id": "6b0d50d1a1c83d7aabda36ee",
@@ -549,7 +664,12 @@
     "is_qualified_r3": false,
     "scores_by_round": {},
     "status": "ACTIVE",
-    "allocation_source": "GOOGLE_FORMS_BACKUP"
+    "allocation_source": "GOOGLE_FORMS_BACKUP",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-20",
+    "assigned_problem_number": 20,
+    "assigned_problem_title": "Pit-to-Car Multi-Channel Encrypted Radio & Acoustic AI Speech-to-Telemetry Synthesizer"
   },
   {
     "_id": "6b0d50eba1c83d7aabda36f0",
@@ -572,7 +692,12 @@
     "is_qualified_r3": false,
     "scores_by_round": {},
     "status": "ACTIVE",
-    "allocation_source": "GOOGLE_FORMS_BACKUP"
+    "allocation_source": "GOOGLE_FORMS_BACKUP",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-07",
+    "assigned_problem_number": 7,
+    "assigned_problem_title": "Live 4K Ultra-HD Onboard Video Streaming & Edge CDN Fabric"
   },
   {
     "_id": "6b0d5128a1c83d7aabda36f2",
@@ -595,7 +720,12 @@
     "is_qualified_r3": false,
     "scores_by_round": {},
     "status": "ACTIVE",
-    "allocation_source": "GOOGLE_FORMS_BACKUP"
+    "allocation_source": "GOOGLE_FORMS_BACKUP",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-09",
+    "assigned_problem_number": 9,
+    "assigned_problem_title": "AI-Driven Tire Degradation & Weather Predictive Microservices"
   },
   {
     "_id": "6b0d51b5a1c83d7aabda36f4",
@@ -618,7 +748,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-16",
+    "assigned_problem_number": 16,
+    "assigned_problem_title": "Grand Prix Distributed Brake-by-Wire & Dynamic Thermal Dissipation Telemetry"
   },
   {
     "_id": "6b0d5241a1c83d7aabda36f6",
@@ -641,7 +776,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-19",
+    "assigned_problem_number": 19,
+    "assigned_problem_title": "Race Control Distributed Multi-Camera Track Limits & Acoustic Curb Telemetry Engine"
   },
   {
     "_id": "6b0d5297a1c83d7aabda36f8",
@@ -664,7 +804,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-14",
+    "assigned_problem_number": 14,
+    "assigned_problem_title": "Connected Cockpit Biometrics & Driver Cognitive Fatigue Telemetry"
   },
   {
     "_id": "6b0d530ea1c83d7aabda36fa",
@@ -686,7 +831,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-16",
+    "assigned_problem_number": 16,
+    "assigned_problem_title": "Grand Prix Distributed Brake-by-Wire & Dynamic Thermal Dissipation Telemetry"
   },
   {
     "_id": "6b0d532ca1c83d7aabda36fc",
@@ -708,7 +858,12 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "scores_by_round": {},
-    "status": "ACTIVE"
+    "status": "ACTIVE",
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-18",
+    "assigned_problem_number": 18,
+    "assigned_problem_title": "Grand Prix Pit Stop Crew Computer Vision & Sub-Two-Second Gantry Synchronizer"
   },
   {
     "_id": "6b0d55c3a1c83d7aabda36fe",
@@ -730,6 +885,11 @@
     "director_feedback": "",
     "is_qualified_r3": false,
     "status": "ACTIVE",
-    "scores_by_round": {}
+    "scores_by_round": {},
+    "allocated_at": "2026-12-01T19:01:21.737247",
+    "allocation_batch_id": "BATCH-14D4498B",
+    "assigned_problem_id": "PS-01",
+    "assigned_problem_number": 1,
+    "assigned_problem_title": "Global F1 Telemetry Ingestion Mesh & Live Fan Hub"
   }
 ]
