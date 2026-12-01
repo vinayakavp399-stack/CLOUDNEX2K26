@@ -1860,6 +1860,14 @@ def _get_allocation_stats_sync():
     r1 = rounds_col.find_one({"round_number": 1}) or {}
     is_published_status = bool(r1.get("problem_published", False))
 
+    has_google_form_allocs = any(
+        t.get("allocation_source") in ("GOOGLE_FORMS_BACKUP", "GOOGLE_FORM_AUTO")
+        for t in eligible_teams
+    )
+    allocated_via = cfg.get("allocated_via") or (
+        "GOOGLE_FORMS" if has_google_form_allocs else ("WEBSITE" if cfg.get("is_finalized") else None)
+    )
+
     return {
         "total_registered_teams": total_registered,
         "eligible_teams": eligible_count,
@@ -1868,7 +1876,9 @@ def _get_allocation_stats_sync():
         "unallocated_team_list": unallocated_teams,
         "max_teams_per_problem": max_cap,
         "total_capacity": total_capacity,
-        "is_finalized": cfg.get("is_finalized", False),
+        "is_finalized": cfg.get("is_finalized", False) or has_google_form_allocs,
+        "allocated_via": allocated_via,
+        "has_google_form_allocations": has_google_form_allocs,
         "is_automatic_enabled": cfg.get("is_automatic_enabled", True),
         "is_published": is_published_status,
         "batch_id": cfg.get("batch_id"),
@@ -1898,7 +1908,36 @@ async def allocate_problem_statements(
     cfg = config_col.find_one({"_id": "global_allocation_config"}) or config_col.find_one({}) or {}
     max_cap = cfg.get("max_teams_per_problem", 5)
 
-    # 1. Idempotency Check:
+    # 1. Check if Google Form submissions/allocations already occurred before webpage allocation
+    all_teams = teams_col.find()
+    has_google_form_allocs = any(
+        t.get("allocation_source") in ("GOOGLE_FORMS_BACKUP", "GOOGLE_FORM_AUTO")
+        for t in all_teams if not t.get("is_eliminated")
+    )
+    if cfg.get("allocated_via") == "GOOGLE_FORMS" or has_google_form_allocs:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Webpage allocation is locked because problem allocation already happened via Google Forms."
+        )
+
+    if not cfg.get("is_finalized"):
+        try:
+            from app.routers.integrations import pull_allocations_from_google_script
+            pull_res = await pull_allocations_from_google_script()
+            if (pull_res or {}).get("synced_count", 0) > 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Google Form submissions were received prior to webpage allocation. "
+                        f"Auto-synced {pull_res['synced_count']} allocations from Google Forms; webpage random allocation is now locked."
+                    )
+                )
+        except HTTPException:
+            raise
+        except Exception as gf_err:
+            logger.warning(f"Pre-allocation Google Forms check skipped: {gf_err}")
+
+    # 2. Idempotency Check:
     # If already finalized and force is not set, safely return existing state
     if cfg.get("is_finalized") and not force:
         existing_allocs = allocations_col.count_documents({})
@@ -1910,7 +1949,7 @@ async def allocate_problem_statements(
                 "allocated_count": existing_allocs
             }
 
-    # 2. Retrieve eligible registered teams (non-eliminated)
+    # 3. Retrieve eligible registered teams (non-eliminated)
     all_teams = teams_col.find()
     eligible_teams = [t for t in all_teams if not t.get("is_eliminated")]
     num_teams = len(eligible_teams)
@@ -2401,6 +2440,7 @@ async def reset_problem_allocation(
             "assigned_problem_number": "",
             "assigned_problem_title": "",
             "allocation_batch_id": "",
+            "allocation_source": "",
             "allocated_at": ""
         }}
     )
@@ -2410,6 +2450,7 @@ async def reset_problem_allocation(
         {"_id": "global_allocation_config"},
         {"$set": {
             "is_finalized": False,
+            "allocated_via": None,
             "batch_id": None,
             "last_allocated_at": None,
             "updated_at": now_iso

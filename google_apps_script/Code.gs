@@ -24,6 +24,7 @@
 // -----------------------------------------------------------------------------
 var SHEET_ALLOCATIONS = "Allocations";
 var SHEET_PROBLEMS = "ProblemStatements";
+var SHEET_REGISTERED = "RegisteredTeams";
 var BACKEND_URL = "https://cloudnex2k26.duckdns.org/api/v1";
 
 // Default problem statements if none synced yet from the website
@@ -638,7 +639,184 @@ function setupSheets() {
     saveProblemsToSheet(DEFAULT_PROBLEMS);
   }
 
+  // 3. Setup RegisteredTeams Sheet (Synced from Cloudnex Webpage)
+  var regSheet = ss.getSheetByName(SHEET_REGISTERED);
+  if (!regSheet) {
+    regSheet = ss.insertSheet(SHEET_REGISTERED);
+  }
+  if (regSheet.getLastRow() === 0) {
+    regSheet.appendRow(["Team ID", "Team Name", "Leader Name", "Leader Email", "Synced At"]);
+    regSheet.getRange("A1:E1").setFontWeight("bold").setBackground("#0F172A").setFontColor("#FFFFFF");
+    regSheet.setFrozenRows(1);
+  }
+
   Logger.log("CLOUDNEX Sheets initialized successfully!");
+}
+
+/**
+ * Run this once from the Apps Script editor if you want instant auto-allocation
+ * the moment a participant submits the Google Form.
+ */
+function installFormTrigger() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === "onFormSubmit") {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger("onFormSubmit").forSpreadsheet(ss).onFormSubmit().create();
+  Logger.log("Installed onFormSubmit auto-allocation trigger for CLOUDNEX 2K26.");
+}
+
+function getRegisteredTeamsMap(forceFetch) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var map = {};
+  var regSheet = ss.getSheetByName(SHEET_REGISTERED);
+
+  if (regSheet && regSheet.getLastRow() > 1) {
+    var rData = regSheet.getDataRange().getValues();
+    for (var i = 1; i < rData.length; i++) {
+      var r = rData[i];
+      var tid = String(r[0] || "").trim();
+      var tname = String(r[1] || "").trim();
+      var obj = {
+        team_id: tid,
+        team_name: tname,
+        leader_name: String(r[2] || "").trim(),
+        leader_email: String(r[3] || "").trim().toLowerCase()
+      };
+      if (tid) map[tid.toLowerCase()] = obj;
+      if (tname) map[tname.toLowerCase()] = obj;
+    }
+  }
+
+  var allocSheet = ss.getSheetByName(SHEET_ALLOCATIONS);
+  if (allocSheet && allocSheet.getLastRow() > 1) {
+    var aData = allocSheet.getDataRange().getValues();
+    for (var j = 1; j < aData.length; j++) {
+      var ar = aData[j];
+      var atid = String(ar[0] || "").trim();
+      var atname = String(ar[1] || "").trim();
+      var aobj = {
+        team_id: atid,
+        team_name: atname,
+        leader_name: String(ar[2] || "").trim(),
+        leader_email: String(ar[3] || "").trim().toLowerCase()
+      };
+      if (atid && !map[atid.toLowerCase()]) map[atid.toLowerCase()] = aobj;
+      if (atname && !map[atname.toLowerCase()]) map[atname.toLowerCase()] = aobj;
+    }
+  }
+
+  if (forceFetch || Object.keys(map).length === 0) {
+    try {
+      var resp = UrlFetchApp.fetch(BACKEND_URL + "/integrations/allocations-list", {
+        muteHttpExceptions: true
+      });
+      if (resp.getResponseCode() === 200) {
+        var parsed = JSON.parse(resp.getContentText());
+        var list = parsed.teams || [];
+        saveRegisteredTeamsToSheet(list);
+        for (var k = 0; k < list.length; k++) {
+          var t = list[k];
+          var ltid = String(t.team_id || "").trim();
+          var ltname = String(t.team_name || "").trim();
+          var lobj = {
+            team_id: ltid,
+            team_name: ltname,
+            leader_name: String(t.leader_name || "").trim(),
+            leader_email: String(t.leader_email || t.email || "").trim().toLowerCase()
+          };
+          if (ltid) map[ltid.toLowerCase()] = lobj;
+          if (ltname) map[ltname.toLowerCase()] = lobj;
+        }
+      }
+    } catch (err) {
+      Logger.log("Registered teams fetch skipped: " + err);
+    }
+  }
+
+  return map;
+}
+
+function saveRegisteredTeamsToSheet(teamsList) {
+  if (!teamsList || teamsList.length === 0) return;
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var regSheet = ss.getSheetByName(SHEET_REGISTERED);
+  if (!regSheet) {
+    regSheet = ss.insertSheet(SHEET_REGISTERED);
+    regSheet.appendRow(["Team ID", "Team Name", "Leader Name", "Leader Email", "Synced At"]);
+    regSheet.getRange("A1:E1").setFontWeight("bold").setBackground("#0F172A").setFontColor("#FFFFFF");
+    regSheet.setFrozenRows(1);
+  }
+
+  var existingMap = {};
+  if (regSheet.getLastRow() > 1) {
+    var existing = regSheet.getDataRange().getValues();
+    for (var i = 1; i < existing.length; i++) {
+      var eid = String(existing[i][0] || "").trim();
+      if (eid) {
+        existingMap[eid.toLowerCase()] = {
+          team_id: eid,
+          team_name: String(existing[i][1] || ""),
+          leader_name: String(existing[i][2] || ""),
+          leader_email: String(existing[i][3] || ""),
+          synced_at: String(existing[i][4] || "")
+        };
+      }
+    }
+  }
+
+  var now = new Date().toISOString();
+  for (var j = 0; j < teamsList.length; j++) {
+    var t = teamsList[j];
+    var tid = String(t.team_id || "").trim();
+    if (!tid) continue;
+    existingMap[tid.toLowerCase()] = {
+      team_id: tid,
+      team_name: t.team_name || "",
+      leader_name: t.leader_name || "",
+      leader_email: t.leader_email || t.email || "",
+      synced_at: now
+    };
+  }
+
+  var keys = Object.keys(existingMap).sort();
+  var rows = [];
+  for (var k = 0; k < keys.length; k++) {
+    var it = existingMap[keys[k]];
+    rows.push([it.team_id, it.team_name, it.leader_name, it.leader_email, it.synced_at]);
+  }
+  if (regSheet.getLastRow() > 1) {
+    regSheet.getRange(2, 1, regSheet.getLastRow() - 1, regSheet.getLastColumn()).clearContent();
+  }
+  if (rows.length > 0) {
+    regSheet.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
+  }
+}
+
+function pickBalancedProblemForTeam(problems, allocations) {
+  if (!problems || problems.length === 0) return null;
+  var counts = {};
+  for (var p = 0; p < problems.length; p++) {
+    counts[String(problems[p].problem_id || "").toUpperCase()] = 0;
+  }
+  for (var a = 0; a < allocations.length; a++) {
+    var pid = String(allocations[a].assigned_problem_id || "").trim().toUpperCase();
+    if (pid && counts[pid] !== undefined) counts[pid]++;
+  }
+  var minCnt = 999999;
+  for (var k in counts) {
+    if (counts[k] < minCnt) minCnt = counts[k];
+  }
+  var candidates = [];
+  for (var p2 = 0; p2 < problems.length; p2++) {
+    var pid2 = String(problems[p2].problem_id || "").toUpperCase();
+    if (counts[pid2] === minCnt) candidates.push(problems[p2]);
+  }
+  var idx = Math.floor(Math.random() * candidates.length);
+  return candidates[idx] || problems[0];
 }
 
 // -----------------------------------------------------------------------------
@@ -738,7 +916,7 @@ function saveProblemsToSheet(problemsList) {
 // -----------------------------------------------------------------------------
 // DATA HELPERS: ALLOCATIONS
 // -----------------------------------------------------------------------------
-function getAllocationsFromSheet() {
+function getAllocationsFromSheet(skipFormAutoAllocate) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var problems = getProblemsFromSheet();
   var probTitleById = {};
@@ -761,7 +939,9 @@ function getAllocationsFromSheet() {
       if (!tid && !tname) continue;
 
       var pid = String(row[4] || "").trim();
+      if (pid.toUpperCase() === "UNASSIGNED") pid = "";
       var ptitle = String(row[5] || "").trim();
+      if (ptitle.toLowerCase() === "pending allocation") ptitle = "";
       if (!ptitle && pid && probTitleById[pid.toLowerCase()]) {
         ptitle = probTitleById[pid.toLowerCase()];
       }
@@ -783,12 +963,17 @@ function getAllocationsFromSheet() {
     }
   }
 
-  // Fallback: read Form Responses sheet if a Problem column exists there
+  // Fallback & auto-allocation from Form Responses sheet (ONLY for registered webpage teams)
   var sheets = ss.getSheets();
   var formSheet = null;
   for (var s = 0; s < sheets.length; s++) {
     var sname = sheets[s].getName().toLowerCase();
-    if (sname !== SHEET_ALLOCATIONS.toLowerCase() && (sname.indexOf("form") !== -1 || sname.indexOf("response") !== -1)) {
+    if (
+      sname !== SHEET_ALLOCATIONS.toLowerCase() &&
+      sname !== SHEET_REGISTERED.toLowerCase() &&
+      sname !== SHEET_PROBLEMS.toLowerCase() &&
+      (sname.indexOf("form") !== -1 || sname.indexOf("response") !== -1)
+    ) {
       formSheet = sheets[s];
       break;
     }
@@ -800,56 +985,96 @@ function getAllocationsFromSheet() {
     var colTid = -1, colTname = -1, colLeader = -1, colEmail = -1, colProb = -1;
     for (var c = 0; c < headers.length; c++) {
       var h = String(headers[c] || "").toLowerCase();
-      if (colTid === -1 && h.indexOf("team id") !== -1) colTid = c;
-      else if (colTname === -1 && h.indexOf("team name") !== -1) colTname = c;
+      if (colTid === -1 && (h.indexOf("team id") !== -1 || h === "teamid" || h === "team_id")) colTid = c;
+      else if (colTname === -1 && (h.indexOf("team name") !== -1 || h === "team")) colTname = c;
       else if (colLeader === -1 && (h.indexOf("leader") !== -1 || h.indexOf("name") !== -1)) colLeader = c;
       else if (colEmail === -1 && h.indexOf("email") !== -1) colEmail = c;
       if (colProb === -1 && (h.indexOf("problem") !== -1 || h.indexOf("statement") !== -1)) colProb = c;
     }
 
-    if (colProb !== -1 && (colTid !== -1 || colTname !== -1)) {
+    if (colTid !== -1 || colTname !== -1) {
+      var regMap = skipFormAutoAllocate ? {} : getRegisteredTeamsMap(false);
+      var newAutoAllocated = [];
+
       for (var r = 1; r < fData.length; r++) {
         var fRow = fData[r];
         var fTid = colTid !== -1 ? String(fRow[colTid] || "").trim() : "";
         var fTname = colTname !== -1 ? String(fRow[colTname] || "").trim() : "";
-        var fProb = String(fRow[colProb] || "").trim();
-        if ((!fTid && !fTname) || !fProb) continue;
+        var fProb = colProb !== -1 ? String(fRow[colProb] || "").trim() : "";
+        if (!fTid && !fTname) continue;
 
-        var fPid = fProb;
+        // Verify this Team ID / Name belongs to a registered webpage team
+        var lookupKey = (fTid || fTname).toLowerCase();
+        var regTeam = regMap[lookupKey] || null;
+        if (!regTeam && !skipFormAutoAllocate && Object.keys(regMap).length > 0) {
+          // Force-refresh registered list once in case team registered very recently
+          regMap = getRegisteredTeamsMap(true);
+          regTeam = regMap[lookupKey] || null;
+        }
+        if (!regTeam) {
+          continue; // Only allocate for teams registered on the webpage
+        }
+
+        var canonicalTid = regTeam.team_id || fTid;
+        var canonicalTname = regTeam.team_name || fTname;
+        var canonicalKey = canonicalTid.toLowerCase();
+
+        var fPid = "";
         var fPtitle = "";
-        var m = fProb.match(/^(PS-\d+)\s*[:\-–]?\s*(.*)$/i);
-        if (m) {
-          fPid = m[1].toUpperCase();
-          fPtitle = (m[2] || "").trim();
-        }
-        if (!fPtitle && probTitleById[fPid.toLowerCase()]) {
-          fPtitle = probTitleById[fPid.toLowerCase()];
-        } else if (!m) {
-          fPid = "";
-          fPtitle = fProb;
+        if (fProb) {
+          var m = fProb.match(/^(PS-\d+)\s*[:\-–]?\s*(.*)$/i);
+          if (m) {
+            fPid = m[1].toUpperCase();
+            fPtitle = (m[2] || "").trim();
+            if (!fPtitle && probTitleById[fPid.toLowerCase()]) {
+              fPtitle = probTitleById[fPid.toLowerCase()];
+            }
+          } else {
+            fPtitle = fProb;
+          }
         }
 
-        var key = fTid ? fTid.toLowerCase() : "";
-        if (key && seenTeams[key] !== undefined && !allocations[seenTeams[key]].assigned_problem_id && !allocations[seenTeams[key]].assigned_problem_title) {
-          allocations[seenTeams[key]].assigned_problem_id = fPid;
-          allocations[seenTeams[key]].assigned_problem_title = fPtitle;
-          allocations[seenTeams[key]].problem_id = fPid;
-          allocations[seenTeams[key]].problem_title = fPtitle;
-        } else if (!key || seenTeams[key] === undefined) {
-          allocations.push({
-            team_id: fTid,
-            team_name: fTname,
-            leader_name: colLeader !== -1 ? String(fRow[colLeader] || "") : "",
-            leader_email: colEmail !== -1 ? String(fRow[colEmail] || "") : "",
-            assigned_problem_id: fPid,
-            assigned_problem_title: fPtitle,
-            problem_id: fPid,
-            problem_title: fPtitle,
-            allocated_at: fRow[0] ? String(fRow[0]) : "",
-            sync_status: "FORM_RESPONSE"
-          });
-          if (key) seenTeams[key] = allocations.length - 1;
+        // If already assigned in Allocations sheet, keep existing allocation untouched
+        if (seenTeams[canonicalKey] !== undefined && (allocations[seenTeams[canonicalKey]].assigned_problem_id || allocations[seenTeams[canonicalKey]].assigned_problem_title)) {
+          continue;
         }
+
+        // Auto-allocate a balanced problem if Google Form didn't specify one
+        if (!fPid && !fPtitle && !skipFormAutoAllocate) {
+          var picked = pickBalancedProblemForTeam(problems, allocations);
+          if (picked) {
+            fPid = picked.problem_id;
+            fPtitle = picked.title;
+          }
+        }
+
+        if (!fPid && !fPtitle) continue;
+
+        var allocEntry = {
+          team_id: canonicalTid,
+          team_name: canonicalTname,
+          leader_name: regTeam.leader_name || (colLeader !== -1 ? String(fRow[colLeader] || "") : ""),
+          leader_email: regTeam.leader_email || (colEmail !== -1 ? String(fRow[colEmail] || "") : ""),
+          assigned_problem_id: fPid,
+          assigned_problem_title: fPtitle,
+          problem_id: fPid,
+          problem_title: fPtitle,
+          allocated_at: fRow[0] ? String(fRow[0]) : new Date().toISOString(),
+          sync_status: "GOOGLE_FORM_AUTO",
+          submitted: true
+        };
+
+        if (seenTeams[canonicalKey] !== undefined) {
+          allocations[seenTeams[canonicalKey]] = allocEntry;
+        } else {
+          allocations.push(allocEntry);
+          seenTeams[canonicalKey] = allocations.length - 1;
+        }
+        newAutoAllocated.push(allocEntry);
+      }
+
+      if (newAutoAllocated.length > 0 && sheet) {
+        saveAllocationsToSheet(newAutoAllocated);
       }
     }
   }
@@ -865,7 +1090,9 @@ function saveAllocationsToSheet(teamsList) {
     sheet = ss.getSheetByName(SHEET_ALLOCATIONS);
   }
 
-  var existing = getAllocationsFromSheet();
+  saveRegisteredTeamsToSheet(teamsList);
+
+  var existing = getAllocationsFromSheet(true);
   var teamMap = {};
   for (var i = 0; i < existing.length; i++) {
     teamMap[existing[i].team_id.toLowerCase()] = existing[i];
@@ -876,15 +1103,24 @@ function saveAllocationsToSheet(teamsList) {
     var tid = String(t.team_id || "").trim();
     if (!tid) continue;
 
+    var incomingPid = String(t.assigned_problem_id || t.problem_id || "").trim();
+    if (incomingPid.toUpperCase() === "UNASSIGNED") incomingPid = "";
+    var incomingTitle = String(t.assigned_problem_title || t.problem_title || "").trim();
+    if (incomingTitle.toLowerCase() === "pending allocation") incomingTitle = "";
+
+    var prev = teamMap[tid.toLowerCase()];
+    var finalPid = incomingPid || (prev ? prev.assigned_problem_id : "");
+    var finalTitle = incomingTitle || (prev ? prev.assigned_problem_title : "");
+
     teamMap[tid.toLowerCase()] = {
       team_id: tid,
-      team_name: t.team_name || (teamMap[tid.toLowerCase()] ? teamMap[tid.toLowerCase()].team_name : ""),
-      leader_name: t.leader_name || (teamMap[tid.toLowerCase()] ? teamMap[tid.toLowerCase()].leader_name : ""),
-      leader_email: t.email || t.leader_email || (teamMap[tid.toLowerCase()] ? teamMap[tid.toLowerCase()].leader_email : ""),
-      assigned_problem_id: t.assigned_problem_id || t.problem_id || (teamMap[tid.toLowerCase()] ? teamMap[tid.toLowerCase()].assigned_problem_id : ""),
-      assigned_problem_title: t.assigned_problem_title || t.problem_title || (teamMap[tid.toLowerCase()] ? teamMap[tid.toLowerCase()].assigned_problem_title : ""),
-      allocated_at: t.allocated_at || new Date().toISOString(),
-      sync_status: "SYNCED_CLOUDNEX"
+      team_name: t.team_name || (prev ? prev.team_name : ""),
+      leader_name: t.leader_name || (prev ? prev.leader_name : ""),
+      leader_email: t.email || t.leader_email || (prev ? prev.leader_email : ""),
+      assigned_problem_id: finalPid,
+      assigned_problem_title: finalTitle,
+      allocated_at: finalPid ? (t.allocated_at || (prev ? prev.allocated_at : "") || new Date().toISOString()) : "",
+      sync_status: t.sync_status || (finalPid ? "SYNCED_CLOUDNEX" : "REGISTERED_ONLY")
     };
   }
 
@@ -914,6 +1150,109 @@ function saveAllocationsToSheet(teamsList) {
   }
 
   return rows.length;
+}
+
+/**
+ * Installable onFormSubmit Trigger:
+ * Automatically validates Team ID against registered webpage teams,
+ * allocates a balanced problem statement if needed, saves to Allocations sheet,
+ * and pushes immediately to the Cloudnex backend (locking webpage re-allocation).
+ */
+function onFormSubmit(e) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = (e && e.range) ? e.range.getSheet() : ss.getActiveSheet();
+    var rowIdx = (e && e.range) ? e.range.getRow() : sheet.getLastRow();
+    var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    var values = (e && e.values) ? e.values : sheet.getRange(rowIdx, 1, 1, sheet.getLastColumn()).getValues()[0];
+
+    var teamId = "", teamName = "", leaderEmail = "", explicitProb = "";
+    for (var c = 0; c < headers.length; c++) {
+      var h = String(headers[c] || "").toLowerCase();
+      var v = String(values[c] || "").trim();
+      if (!v) continue;
+      if (!teamId && (h.indexOf("team id") !== -1 || h === "teamid" || h === "team_id")) teamId = v;
+      else if (!teamName && (h.indexOf("team name") !== -1 || h === "team")) teamName = v;
+      else if (!leaderEmail && h.indexOf("email") !== -1) leaderEmail = v;
+      if (!explicitProb && (h.indexOf("problem") !== -1 || h.indexOf("statement") !== -1)) explicitProb = v;
+    }
+
+    if (!teamId && !teamName && !leaderEmail) return;
+
+    var regMap = getRegisteredTeamsMap(true);
+    var regKey = (teamId || teamName).toLowerCase();
+    var regTeam = regMap[regKey] || null;
+    if (!regTeam) {
+      Logger.log("Ignoring Google Form submission for unregistered team: " + (teamId || teamName));
+      return;
+    }
+
+    var explicitPid = "", explicitTitle = "";
+    if (explicitProb) {
+      var m = explicitProb.match(/^(PS-\d+)\s*[:\-–]?\s*(.*)$/i);
+      if (m) {
+        explicitPid = m[1].toUpperCase();
+        explicitTitle = (m[2] || "").trim();
+      } else {
+        explicitTitle = explicitProb;
+      }
+    }
+
+    var nowIso = new Date().toISOString();
+    var allocatedPid = explicitPid;
+    var allocatedTitle = explicitTitle;
+
+    // Ask Cloudnex backend first so website Admin & Participant dashboards update live immediately
+    try {
+      var apiResp = UrlFetchApp.fetch(BACKEND_URL + "/integrations/google-form-allocate", {
+        method: "post",
+        contentType: "application/json",
+        payload: JSON.stringify({
+          team_id: regTeam.team_id,
+          team_name: regTeam.team_name,
+          leader_email: regTeam.leader_email || leaderEmail,
+          assigned_problem_id: explicitPid,
+          assigned_problem_title: explicitTitle,
+          allocated_at: nowIso,
+          source: "GOOGLE_FORM_AUTO"
+        }),
+        muteHttpExceptions: true
+      });
+      if (apiResp.getResponseCode() === 200) {
+        var resJson = JSON.parse(apiResp.getContentText());
+        if (resJson.status === "IGNORED_UNREGISTERED") return;
+        allocatedPid = resJson.assigned_problem_id || allocatedPid;
+        allocatedTitle = resJson.assigned_problem_title || allocatedTitle;
+      }
+    } catch (apiErr) {
+      Logger.log("Backend webhook unavailable during onFormSubmit, falling back to local sheet allocation: " + apiErr);
+    }
+
+    var currentAllocs = getAllocationsFromSheet(true);
+    if (!allocatedPid && !allocatedTitle) {
+      var problems = getProblemsFromSheet();
+      var picked = pickBalancedProblemForTeam(problems, currentAllocs);
+      if (picked) {
+        allocatedPid = picked.problem_id;
+        allocatedTitle = picked.title;
+      }
+    }
+
+    if (allocatedPid || allocatedTitle) {
+      saveAllocationsToSheet([{
+        team_id: regTeam.team_id,
+        team_name: regTeam.team_name,
+        leader_name: regTeam.leader_name,
+        leader_email: regTeam.leader_email || leaderEmail,
+        assigned_problem_id: allocatedPid,
+        assigned_problem_title: allocatedTitle,
+        allocated_at: nowIso,
+        sync_status: "GOOGLE_FORM_AUTO"
+      }]);
+    }
+  } catch (err) {
+    Logger.log("onFormSubmit error: " + err);
+  }
 }
 
 // -----------------------------------------------------------------------------

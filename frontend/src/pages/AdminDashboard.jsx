@@ -1463,6 +1463,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
       await loadData();
     } catch (err) {
       setErrorMsg(err.message || 'Failed to allocate problem statements');
+      await loadData();
     } finally {
       setAllocating(false);
     }
@@ -1536,6 +1537,23 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
       setSyncingGoogle(false);
     }
   };
+
+  const lastAutoGooglePullRef = useRef(0);
+  useEffect(() => {
+    if (activeTab !== 'problems') return;
+    if (allocationStats?.is_finalized || allocationStats?.has_google_form_allocations) return;
+    const now = Date.now();
+    if (now - lastAutoGooglePullRef.current < 15000) return;
+    lastAutoGooglePullRef.current = now;
+    api.admin.pullGoogleScript()
+      .then((res) => {
+        if (res && res.synced_count > 0) {
+          setSuccessMsg(`Detected & auto-synced ${res.synced_count} Google Form allocations (webpage allocation locked).`);
+          loadData();
+        }
+      })
+      .catch(() => {});
+  }, [activeTab, allocationStats?.is_finalized, allocationStats?.has_google_form_allocations]);
 
   const [downloadingReport, setDownloadingReport] = useState(false);
   const handleDownloadAllocationReport = async () => {
@@ -3040,14 +3058,18 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                     <span>Upload Problems JSON</span>
                   </button>
 
-                  {allocationStats?.is_finalized ? (
+                  {(allocationStats?.is_finalized || allocationStats?.has_google_form_allocations) ? (
                     <>
                       <button
                         disabled
                         className="px-4 py-2.5 rounded-xl bg-slate-900/60 border border-slate-700 text-slate-400 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 cursor-not-allowed opacity-80"
                       >
                         <Lock className="w-4 h-4 text-emerald-400" />
-                        <span>Allocation Finalized (Protected)</span>
+                        <span>
+                          {allocationStats?.allocated_via === 'GOOGLE_FORMS' || allocationStats?.has_google_form_allocations
+                            ? 'Allocated via Google Forms (Locked)'
+                            : 'Allocation Finalized (Protected)'}
+                        </span>
                       </button>
 
                       <button

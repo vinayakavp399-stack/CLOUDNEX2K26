@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime
 import json
 import logging
+import random
 import re
 from typing import Optional, Dict, Any, List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -115,10 +116,12 @@ async def get_all_allocations_for_sheets():
             "team_id": t.get("team_id", ""),
             "team_name": t.get("team_name", ""),
             "leader_name": t.get("leader_name", ""),
-            "institution": "GM University",
-            "problem_id": prob.get("problem_id", "") if prob else (pid or "UNASSIGNED"),
+            "leader_email": t.get("email", ""),
+            "institution": t.get("institution", "GM University"),
+            "is_registered": True,
+            "problem_id": prob.get("problem_id", "") if prob else (pid or ""),
             "problem_number": prob.get("problem_number", "") if prob else (pnum or ""),
-            "problem_title": prob.get("title", "") if prob else (t.get("assigned_problem_title") or "Pending Allocation"),
+            "problem_title": prob.get("title", "") if prob else (t.get("assigned_problem_title") or ""),
             "allocated_at": t.get("allocated_at", "")
         })
 
@@ -332,6 +335,300 @@ async def pull_allocations_from_google_script(script_url: Optional[str] = None) 
     if not allocations:
         return {"status": "EMPTY", "synced_count": 0, "message": "No allocations found in Google Sheet"}
 
+def _find_registered_team(teams_col, team_id: str = "", team_name: str = "", leader_email: str = ""):
+    """Matches an active registered team from the webpage grid safely."""
+    team_doc = None
+    if team_id:
+        team_doc = teams_col.find_one({"team_id": {"$regex": f"^{re.escape(team_id)}$", "$options": "i"}})
+    if not team_doc and team_name:
+        team_doc = teams_col.find_one({"team_name": {"$regex": f"^{re.escape(team_name)}$", "$options": "i"}})
+    if not team_doc and leader_email:
+        team_doc = teams_col.find_one({"email": {"$regex": f"^{re.escape(leader_email)}$", "$options": "i"}})
+    if team_doc and team_doc.get("is_eliminated"):
+        return None
+    return team_doc
+
+
+def _pick_balanced_problem(all_problems: List[Dict[str, Any]], teams_col) -> Optional[Dict[str, Any]]:
+    """Picks randomly among problem statements with the lowest current team assignment count."""
+    pool = [p for p in all_problems if int(p.get("round_number") or 1) == 1] or list(all_problems)
+    if not pool:
+        return None
+    counts: Dict[str, int] = {}
+    for p in pool:
+        pid = str(p.get("problem_id") or f"PS-{int(p.get('problem_number') or 0):02d}").upper()
+        counts[pid] = 0
+    for t in teams_col.find({}):
+        if t.get("is_eliminated"):
+            continue
+        assigned = str(t.get("assigned_problem_id") or "").strip().upper()
+        if assigned in counts:
+            counts[assigned] += 1
+    min_cnt = min(counts.values())
+    candidates = [
+        p for p in pool
+        if counts.get(str(p.get("problem_id") or f"PS-{int(p.get('problem_number') or 0):02d}").upper(), 0) == min_cnt
+    ]
+    return random.choice(candidates)
+
+
+def _resolve_or_create_problem_for_sync(problems_col, all_problems, item, prob_id: str, prob_num, prob_title: str, now_iso: str):
+    """Resolves a problem statement from DB or persists a custom Google Form problem."""
+    parsed_num = prob_num
+    if parsed_num is None and prob_id:
+        m_num = re.search(r"(\d+)", prob_id)
+        if m_num:
+            try:
+                parsed_num = int(m_num.group(1))
+            except Exception:
+                parsed_num = None
+
+    problem_doc = None
+    if prob_id:
+        norm_candidates = {prob_id.upper()}
+        if parsed_num is not None:
+            norm_candidates.add(f"PS-{int(parsed_num):02d}")
+        problem_doc = next(
+            (p for p in all_problems if str(p.get("problem_id") or "").strip().upper() in norm_candidates),
+            None
+        )
+    if not problem_doc and parsed_num is not None:
+        try:
+            target_n = int(parsed_num)
+            problem_doc = next(
+                (p for p in all_problems if p.get("problem_number") is not None and int(p.get("problem_number")) == target_n),
+                None
+            )
+        except Exception:
+            pass
+    if not problem_doc and prob_title:
+        clean_t = prob_title.lower()
+        problem_doc = next(
+            (p for p in all_problems if str(p.get("title") or "").strip().lower() == clean_t),
+            None
+        )
+
+    if not problem_doc:
+        next_num = parsed_num if parsed_num is not None else (
+            max([int(p.get("problem_number") or 0) for p in all_problems], default=0) + 1
+        )
+        p_id_new = prob_id.upper() if prob_id else f"PS-{next_num:02d}"
+        p_title_new = prob_title or f"Problem {p_id_new}"
+        problem_doc = {
+            "round_number": 1,
+            "problem_id": p_id_new,
+            "problem_number": next_num,
+            "title": p_title_new,
+            "tagline": str(item.get("tagline") or "Synced from Google Forms Problem Allocation"),
+            "scenario": str(item.get("scenario") or ""),
+            "description": str(item.get("description") or prob_title or f"Allocated problem statement {p_id_new}."),
+            "functional_requirements": item.get("functional_requirements") or [],
+            "technical_constraints": item.get("technical_constraints") or [],
+            "deliverables": item.get("deliverables") or [],
+            "max_capacity": 10,
+            "is_published": True,
+            "updated_at": now_iso,
+        }
+        problems_col.update_one(
+            {"problem_id": p_id_new, "round_number": 1},
+            {"$set": problem_doc},
+            upsert=True
+        )
+        all_problems.append(problem_doc)
+    return problem_doc
+
+
+def _assign_problem_to_registered_team(
+    team_doc: Dict[str, Any],
+    problem_doc: Dict[str, Any],
+    teams_col,
+    allocations_col,
+    allocated_at: str,
+    source: str,
+):
+    """Persists identical problem assignment across both teams and allocations collections."""
+    p_id = problem_doc.get("problem_id") or f"PS-{int(problem_doc.get('problem_number') or 0):02d}"
+    p_num = problem_doc.get("problem_number")
+    p_title = problem_doc.get("title") or ""
+
+    teams_col.update_one(
+        {"_id": team_doc["_id"]},
+        {"$set": {
+            "assigned_problem_id": p_id,
+            "assigned_problem_number": p_num,
+            "assigned_problem_title": p_title,
+            "allocated_at": allocated_at,
+            "allocation_source": source
+        }}
+    )
+    allocations_col.update_one(
+        {"team_id": team_doc.get("team_id")},
+        {"$set": {
+            "team_id": team_doc.get("team_id"),
+            "team_name": team_doc.get("team_name"),
+            "institution": team_doc.get("institution", ""),
+            "problem_id": p_id,
+            "problem_number": p_num,
+            "problem_title": p_title,
+            "allocated_at": allocated_at,
+            "allocated_by": "Google Forms Auto-Allocator"
+        }},
+        upsert=True
+    )
+    return p_id, p_num, p_title
+
+
+async def _finalize_google_form_sync_state(problems_col, rounds_col, config_col, synced_count: int, source: str, now_iso: str):
+    """Locks webpage allocation to GOOGLE_FORMS, publishes problems, invalidates cache, and broadcasts."""
+    problems_col.update_many({}, {"$set": {"is_published": True, "updated_at": now_iso}})
+    for r_n in [1, 2, 3]:
+        rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": True, "updated_at": now_iso}})
+    config_col.update_one(
+        {"_id": "global_allocation_config"},
+        {"$set": {
+            "is_finalized": True,
+            "allocated_via": "GOOGLE_FORMS",
+            "last_allocated_at": now_iso,
+            "synced_from_google_forms_at": now_iso,
+            "updated_at": now_iso
+        }},
+        upsert=True
+    )
+    invalidate_rounds_cache()
+    await ws_manager.broadcast("PROBLEMS_ALLOCATED", {
+        "source": source,
+        "synced_count": synced_count,
+        "timestamp": now_iso
+    })
+    for r_n in [1, 2, 3]:
+        await ws_manager.broadcast("PROBLEM_PUBLISHED", {
+            "round_number": r_n,
+            "problem_published": True,
+            "timestamp": now_iso
+        })
+
+
+class GoogleFormAllocateRequest(BaseModel):
+    team_id: Optional[str] = ""
+    team_name: Optional[str] = ""
+    leader_email: Optional[str] = ""
+    assigned_problem_id: Optional[str] = ""
+    assigned_problem_title: Optional[str] = ""
+    problem_number: Optional[int] = None
+    allocated_at: Optional[str] = None
+    source: Optional[str] = "GOOGLE_FORM_AUTO"
+
+
+@router.post("/google-form-allocate")
+async def allocate_from_google_form_webhook(payload: GoogleFormAllocateRequest):
+    """
+    Real-time webhook invoked by Google Apps Script onFormSubmit.
+    Only allocates for teams registered on the webpage, locks webpage manual/random allocation,
+    and ensures both Admin and Participant dashboards display the identical allocated problem.
+    """
+    teams_col = db_manager.get_collection("teams")
+    problems_col = db_manager.get_collection("problem_statements")
+    allocations_col = db_manager.get_collection("allocations")
+    config_col = db_manager.get_collection("allocation_config")
+    rounds_col = db_manager.get_collection("rounds")
+
+    team_doc = _find_registered_team(
+        teams_col,
+        team_id=(payload.team_id or "").strip(),
+        team_name=(payload.team_name or "").strip(),
+        leader_email=(payload.leader_email or "").strip(),
+    )
+    if not team_doc:
+        return {
+            "status": "IGNORED_UNREGISTERED",
+            "message": f"Team '{payload.team_id or payload.team_name}' is not registered on the CLOUDNEX webpage."
+        }
+
+    # Preserve existing assignment idempotently
+    existing_pid = str(team_doc.get("assigned_problem_id") or "").strip()
+    if existing_pid and existing_pid.upper() != "UNASSIGNED":
+        return {
+            "status": "ALREADY_ALLOCATED",
+            "team_id": team_doc.get("team_id"),
+            "team_name": team_doc.get("team_name"),
+            "assigned_problem_id": existing_pid,
+            "assigned_problem_number": team_doc.get("assigned_problem_number"),
+            "assigned_problem_title": team_doc.get("assigned_problem_title") or ""
+        }
+
+    now_iso = datetime.utcnow().isoformat()
+    all_problems = list(problems_col.find())
+    prob_id = (payload.assigned_problem_id or "").strip()
+    prob_title = (payload.assigned_problem_title or "").strip()
+
+    if prob_id or payload.problem_number or prob_title:
+        problem_doc = _resolve_or_create_problem_for_sync(
+            problems_col, all_problems, payload.dict(), prob_id, payload.problem_number, prob_title, now_iso
+        )
+    else:
+        problem_doc = _pick_balanced_problem(all_problems, teams_col)
+
+    if not problem_doc:
+        raise HTTPException(status_code=400, detail="No problem statements available for allocation.")
+
+    p_id, p_num, p_title = _assign_problem_to_registered_team(
+        team_doc,
+        problem_doc,
+        teams_col,
+        allocations_col,
+        payload.allocated_at or now_iso,
+        payload.source or "GOOGLE_FORM_AUTO",
+    )
+    await _finalize_google_form_sync_state(
+        problems_col, rounds_col, config_col, 1, payload.source or "GOOGLE_FORM_AUTO", now_iso
+    )
+
+    return {
+        "status": "ALLOCATED",
+        "team_id": team_doc.get("team_id"),
+        "team_name": team_doc.get("team_name"),
+        "assigned_problem_id": p_id,
+        "assigned_problem_number": p_num,
+        "assigned_problem_title": p_title,
+        "allocated_at": payload.allocated_at or now_iso
+    }
+
+
+async def pull_allocations_from_google_script(script_url: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Pulls allocations and Form responses from Google Forms / Google Sheet and syncs them into Cloudnex MongoDB.
+    Only teams registered on the webpage are allocated; form submissions without a pre-picked problem get
+    auto-allocated cleanly and locked against conflicting webpage allocation.
+    """
+    target_url = get_active_script_url(script_url)
+    fetch_url = f"{target_url}?action=GET_ALLOCATIONS"
+
+    data = None
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
+            resp = await client.get(fetch_url, headers={"User-Agent": "CLOUDNEX-2K26-Engine/1.0"})
+            raw_text = resp.text
+            try:
+                data = resp.json()
+            except Exception:
+                if "Script function not found" in raw_text or "<html" in raw_text.lower():
+                    logger.warning("Google Apps Script returned HTML error or missing doGet")
+                    return {
+                        "status": "SCRIPT_ERROR",
+                        "synced_count": 0,
+                        "message": "Google Apps Script error: Function doGet not found. Please paste Code.gs into Google Apps Script and click Deploy > New deployment."
+                    }
+    except Exception as e:
+        logger.info(f"Google Apps Script pull status: {e}")
+        return {"status": "NETWORK_ERROR", "synced_count": 0, "message": f"Connection failed: {str(e)}"}
+
+    if not data or not isinstance(data, dict):
+        return {"status": "NO_DATA", "synced_count": 0, "message": "No data returned from Google Script"}
+
+    allocations = data.get("allocations") or data.get("teams") or []
+    if not allocations:
+        return {"status": "EMPTY", "synced_count": 0, "message": "No allocations found in Google Sheet"}
+
     teams_col = db_manager.get_collection("teams")
     problems_col = db_manager.get_collection("problem_statements")
     allocations_col = db_manager.get_collection("allocations")
@@ -341,6 +638,7 @@ async def pull_allocations_from_google_script(script_url: Optional[str] = None) 
     all_problems = list(problems_col.find())
     now_iso = datetime.utcnow().isoformat()
     synced_count = 0
+    auto_allocated_new = False
 
     for item in allocations:
         team_id = str(item.get("team_id") or "").strip()
@@ -352,6 +650,8 @@ async def pull_allocations_from_google_script(script_url: Optional[str] = None) 
             or item.get("problem_statement_id")
             or ""
         ).strip()
+        if raw_prob_id.upper() == "UNASSIGNED":
+            raw_prob_id = ""
         prob_num = item.get("assigned_problem_number") or item.get("problem_number")
         raw_prob_title = str(
             item.get("assigned_problem_title")
@@ -360,6 +660,8 @@ async def pull_allocations_from_google_script(script_url: Optional[str] = None) 
             or item.get("title")
             or ""
         ).strip()
+        if raw_prob_title.lower() == "pending allocation":
+            raw_prob_title = ""
 
         # Handle combined string like "PS-03: Title" or "PS-03 - Title" in either field
         prob_id = raw_prob_id
@@ -376,143 +678,62 @@ async def pull_allocations_from_google_script(script_url: Optional[str] = None) 
                 if not prob_title:
                     prob_title = m_id.group(2).strip()
 
-        if (not team_id and not team_name and not leader_email) or (not prob_id and not prob_num and not prob_title):
+        if not team_id and not team_name and not leader_email:
             continue
 
-        # Find team in Cloudnex safely using escaped regex
-        team_doc = None
-        if team_id:
-            team_doc = teams_col.find_one({"team_id": {"$regex": f"^{re.escape(team_id)}$", "$options": "i"}})
-        if not team_doc and team_name:
-            team_doc = teams_col.find_one({"team_name": {"$regex": f"^{re.escape(team_name)}$", "$options": "i"}})
-        if not team_doc and leader_email:
-            team_doc = teams_col.find_one({"email": {"$regex": f"^{re.escape(leader_email)}$", "$options": "i"}})
+        sync_status = str(item.get("sync_status") or "").strip().upper()
+        is_form_submission = bool(
+            item.get("submitted")
+            or sync_status in ("FORM_RESPONSE", "FORM_SUBMITTED", "FORM_AUTO", "GOOGLE_FORM_AUTO")
+        )
+        if not prob_id and not prob_num and not prob_title and not is_form_submission:
+            continue
 
+        # Only allocate for teams registered on the webpage
+        team_doc = _find_registered_team(teams_col, team_id=team_id, team_name=team_name, leader_email=leader_email)
         if not team_doc:
             continue
 
-        # Normalize prob_num from prob_id like "PS-3" or "3" if missing
-        parsed_num = prob_num
-        if parsed_num is None and prob_id:
-            m_num = re.search(r"(\d+)", prob_id)
-            if m_num:
-                try:
-                    parsed_num = int(m_num.group(1))
-                except Exception:
-                    parsed_num = None
-
-        # Match problem cleanly against problem_statements collection
-        problem_doc = None
-        if prob_id:
-            norm_candidates = {prob_id.upper()}
-            if parsed_num is not None:
-                norm_candidates.add(f"PS-{int(parsed_num):02d}")
-            problem_doc = next(
-                (p for p in all_problems if str(p.get("problem_id") or "").strip().upper() in norm_candidates),
-                None
+        if prob_id or prob_num or prob_title:
+            problem_doc = _resolve_or_create_problem_for_sync(
+                problems_col, all_problems, item, prob_id, prob_num, prob_title, now_iso
             )
-        if not problem_doc and parsed_num is not None:
-            try:
-                target_n = int(parsed_num)
-                problem_doc = next(
-                    (p for p in all_problems if p.get("problem_number") is not None and int(p.get("problem_number")) == target_n),
-                    None
+            source = "GOOGLE_FORM_AUTO" if is_form_submission else "GOOGLE_FORMS_BACKUP"
+        else:
+            # Form submitted with registered Team ID only -> preserve existing or auto-allocate balanced problem
+            existing_pid = str(team_doc.get("assigned_problem_id") or "").strip()
+            if existing_pid:
+                problem_doc = _resolve_or_create_problem_for_sync(
+                    problems_col, all_problems, {}, existing_pid, team_doc.get("assigned_problem_number"),
+                    team_doc.get("assigned_problem_title") or "", now_iso
                 )
-            except Exception:
-                pass
-        if not problem_doc and prob_title:
-            clean_t = prob_title.lower()
-            problem_doc = next(
-                (p for p in all_problems if str(p.get("title") or "").strip().lower() == clean_t),
-                None
-            )
+            else:
+                problem_doc = _pick_balanced_problem(all_problems, teams_col)
+                auto_allocated_new = True
+            source = "GOOGLE_FORM_AUTO"
 
-        # If Google Forms allocated a custom problem not yet in problem_statements, persist it so both Admin & Participant see the exact same problem
         if not problem_doc:
-            next_num = parsed_num if parsed_num is not None else (
-                max([int(p.get("problem_number") or 0) for p in all_problems], default=0) + 1
-            )
-            p_id_new = prob_id.upper() if prob_id else f"PS-{next_num:02d}"
-            p_title_new = prob_title or f"Problem {p_id_new}"
-            new_problem_doc = {
-                "round_number": 1,
-                "problem_id": p_id_new,
-                "problem_number": next_num,
-                "title": p_title_new,
-                "tagline": str(item.get("tagline") or "Synced from Google Forms Problem Allocation"),
-                "scenario": str(item.get("scenario") or ""),
-                "description": str(item.get("description") or prob_title or f"Allocated problem statement {p_id_new}."),
-                "functional_requirements": item.get("functional_requirements") or [],
-                "technical_constraints": item.get("technical_constraints") or [],
-                "deliverables": item.get("deliverables") or [],
-                "max_capacity": 10,
-                "is_published": True,
-                "updated_at": now_iso,
-            }
-            problems_col.update_one(
-                {"problem_id": p_id_new, "round_number": 1},
-                {"$set": new_problem_doc},
-                upsert=True
-            )
-            all_problems.append(new_problem_doc)
-            problem_doc = new_problem_doc
+            continue
 
-        p_id = problem_doc.get("problem_id") or prob_id
-        p_num = problem_doc.get("problem_number") or parsed_num
-        p_title = problem_doc.get("title") or prob_title
-
-        teams_col.update_one(
-            {"_id": team_doc["_id"]},
-            {"$set": {
-                "assigned_problem_id": p_id,
-                "assigned_problem_number": p_num,
-                "assigned_problem_title": p_title,
-                "allocated_at": item.get("allocated_at") or now_iso,
-                "allocation_source": "GOOGLE_FORMS_BACKUP"
-            }}
-        )
-        # Update allocations collection in sync with teams collection
-        allocations_col.update_one(
-            {"team_id": team_doc.get("team_id")},
-            {"$set": {
-                "team_id": team_doc.get("team_id"),
-                "team_name": team_doc.get("team_name"),
-                "institution": team_doc.get("institution", ""),
-                "problem_id": p_id,
-                "problem_number": p_num,
-                "problem_title": p_title,
-                "allocated_at": item.get("allocated_at") or now_iso,
-                "allocated_by": "Google Forms Backup System"
-            }},
-            upsert=True
+        _assign_problem_to_registered_team(
+            team_doc,
+            problem_doc,
+            teams_col,
+            allocations_col,
+            item.get("allocated_at") or now_iso,
+            source,
         )
         synced_count += 1
 
     if synced_count > 0:
-        problems_col.update_many({}, {"$set": {"is_published": True, "updated_at": now_iso}})
-        for r_n in [1, 2, 3]:
-            rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": True, "updated_at": now_iso}})
-        config_col.update_one(
-            {"_id": "global_allocation_config"},
-            {"$set": {
-                "is_finalized": True,
-                "synced_from_google_forms_at": now_iso,
-                "updated_at": now_iso
-            }},
-            upsert=True
+        await _finalize_google_form_sync_state(
+            problems_col, rounds_col, config_col, synced_count, "GOOGLE_FORMS_BACKUP", now_iso
         )
-        invalidate_rounds_cache()
-        await ws_manager.broadcast("PROBLEMS_ALLOCATED", {
-            "source": "GOOGLE_FORMS_BACKUP",
-            "synced_count": synced_count,
-            "timestamp": now_iso
-        })
-        for r_n in [1, 2, 3]:
-            await ws_manager.broadcast("PROBLEM_PUBLISHED", {
-                "round_number": r_n,
-                "problem_published": True,
-                "timestamp": now_iso
-            })
+        if auto_allocated_new:
+            try:
+                asyncio.create_task(push_allocations_to_google_script(script_url=script_url))
+            except Exception:
+                pass
 
     return {
         "status": "SUCCESS",
