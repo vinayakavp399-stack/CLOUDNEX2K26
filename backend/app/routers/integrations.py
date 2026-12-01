@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime
 import json
 import logging
+import re
 from typing import Optional, Dict, Any, List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 import httpx
@@ -59,10 +60,6 @@ async def get_team_problem(
         problem_doc = problems_col.find_one({"problem_id": assigned_pid})
     elif assigned_pnum:
         problem_doc = problems_col.find_one({"problem_number": assigned_pnum})
-
-    # If team exists but hasn't been assigned yet, check fallback to official published problem
-    if not problem_doc:
-        problem_doc = problems_col.find_one({"round_number": 1, "is_published": True})
 
     if not problem_doc:
         return {
@@ -339,6 +336,7 @@ async def pull_allocations_from_google_script(script_url: Optional[str] = None) 
     problems_col = db_manager.get_collection("problem_statements")
     allocations_col = db_manager.get_collection("allocations")
     config_col = db_manager.get_collection("allocation_config")
+    rounds_col = db_manager.get_collection("rounds")
 
     all_problems = list(problems_col.find())
     now_iso = datetime.utcnow().isoformat()
@@ -347,65 +345,153 @@ async def pull_allocations_from_google_script(script_url: Optional[str] = None) 
     for item in allocations:
         team_id = str(item.get("team_id") or "").strip()
         team_name = str(item.get("team_name") or "").strip()
-        prob_id = str(item.get("problem_id") or "").strip()
-        prob_num = item.get("problem_number")
+        leader_email = str(item.get("leader_email") or item.get("email") or "").strip()
+        raw_prob_id = str(
+            item.get("assigned_problem_id")
+            or item.get("problem_id")
+            or item.get("problem_statement_id")
+            or ""
+        ).strip()
+        prob_num = item.get("assigned_problem_number") or item.get("problem_number")
+        raw_prob_title = str(
+            item.get("assigned_problem_title")
+            or item.get("problem_title")
+            or item.get("problem_statement")
+            or item.get("title")
+            or ""
+        ).strip()
 
-        if not team_id and not team_name:
+        # Handle combined string like "PS-03: Title" or "PS-03 - Title" in either field
+        prob_id = raw_prob_id
+        prob_title = raw_prob_title
+        if not prob_id and prob_title:
+            m_id = re.match(r"^(PS-\d+)\s*[:\-–]\s*(.+)$", prob_title, re.IGNORECASE)
+            if m_id:
+                prob_id = m_id.group(1).upper()
+                prob_title = m_id.group(2).strip()
+        elif prob_id:
+            m_id = re.match(r"^(PS-\d+)\s*[:\-–]\s*(.+)$", prob_id, re.IGNORECASE)
+            if m_id:
+                prob_id = m_id.group(1).upper()
+                if not prob_title:
+                    prob_title = m_id.group(2).strip()
+
+        if (not team_id and not team_name and not leader_email) or (not prob_id and not prob_num and not prob_title):
             continue
 
-        # Find team in Cloudnex
+        # Find team in Cloudnex safely using escaped regex
         team_doc = None
         if team_id:
-            team_doc = teams_col.find_one({"team_id": {"$regex": f"^{team_id}$", "$options": "i"}})
+            team_doc = teams_col.find_one({"team_id": {"$regex": f"^{re.escape(team_id)}$", "$options": "i"}})
         if not team_doc and team_name:
-            team_doc = teams_col.find_one({"team_name": {"$regex": f"^{team_name}$", "$options": "i"}})
+            team_doc = teams_col.find_one({"team_name": {"$regex": f"^{re.escape(team_name)}$", "$options": "i"}})
+        if not team_doc and leader_email:
+            team_doc = teams_col.find_one({"email": {"$regex": f"^{re.escape(leader_email)}$", "$options": "i"}})
 
-        # Match problem
+        if not team_doc:
+            continue
+
+        # Normalize prob_num from prob_id like "PS-3" or "3" if missing
+        parsed_num = prob_num
+        if parsed_num is None and prob_id:
+            m_num = re.search(r"(\d+)", prob_id)
+            if m_num:
+                try:
+                    parsed_num = int(m_num.group(1))
+                except Exception:
+                    parsed_num = None
+
+        # Match problem cleanly against problem_statements collection
         problem_doc = None
         if prob_id:
-            problem_doc = next((p for p in all_problems if p.get("problem_id") == prob_id), None)
-        if not problem_doc and prob_num:
+            norm_candidates = {prob_id.upper()}
+            if parsed_num is not None:
+                norm_candidates.add(f"PS-{int(parsed_num):02d}")
+            problem_doc = next(
+                (p for p in all_problems if str(p.get("problem_id") or "").strip().upper() in norm_candidates),
+                None
+            )
+        if not problem_doc and parsed_num is not None:
             try:
-                problem_doc = next((p for p in all_problems if int(p.get("problem_number")) == int(prob_num)), None)
+                target_n = int(parsed_num)
+                problem_doc = next(
+                    (p for p in all_problems if p.get("problem_number") is not None and int(p.get("problem_number")) == target_n),
+                    None
+                )
             except Exception:
                 pass
-
-        if not problem_doc and prob_id:
-            # Fallback problem doc
-            problem_doc = {"problem_id": prob_id, "problem_number": prob_num or 1, "title": item.get("problem_title") or f"Problem {prob_id}"}
-
-        p_id = problem_doc.get("problem_id") if problem_doc else prob_id
-        p_num = problem_doc.get("problem_number") if problem_doc else prob_num
-        p_title = problem_doc.get("title") if problem_doc else item.get("problem_title")
-
-        if team_doc:
-            teams_col.update_one(
-                {"_id": team_doc["_id"]},
-                {"$set": {
-                    "assigned_problem_id": p_id,
-                    "assigned_problem_number": p_num,
-                    "assigned_problem_title": p_title,
-                    "allocated_at": item.get("allocated_at") or now_iso,
-                    "allocation_source": "GOOGLE_FORMS_BACKUP"
-                }}
+        if not problem_doc and prob_title:
+            clean_t = prob_title.lower()
+            problem_doc = next(
+                (p for p in all_problems if str(p.get("title") or "").strip().lower() == clean_t),
+                None
             )
-            # Update allocations collection
-            allocations_col.update_one(
-                {"team_id": team_doc.get("team_id")},
-                {"$set": {
-                    "team_id": team_doc.get("team_id"),
-                    "team_name": team_doc.get("team_name"),
-                    "problem_id": p_id,
-                    "problem_number": p_num,
-                    "problem_title": p_title,
-                    "allocated_at": item.get("allocated_at") or now_iso,
-                    "allocated_by": "Google Forms Backup System"
-                }},
+
+        # If Google Forms allocated a custom problem not yet in problem_statements, persist it so both Admin & Participant see the exact same problem
+        if not problem_doc:
+            next_num = parsed_num if parsed_num is not None else (
+                max([int(p.get("problem_number") or 0) for p in all_problems], default=0) + 1
+            )
+            p_id_new = prob_id.upper() if prob_id else f"PS-{next_num:02d}"
+            p_title_new = prob_title or f"Problem {p_id_new}"
+            new_problem_doc = {
+                "round_number": 1,
+                "problem_id": p_id_new,
+                "problem_number": next_num,
+                "title": p_title_new,
+                "tagline": str(item.get("tagline") or "Synced from Google Forms Problem Allocation"),
+                "scenario": str(item.get("scenario") or ""),
+                "description": str(item.get("description") or prob_title or f"Allocated problem statement {p_id_new}."),
+                "functional_requirements": item.get("functional_requirements") or [],
+                "technical_constraints": item.get("technical_constraints") or [],
+                "deliverables": item.get("deliverables") or [],
+                "max_capacity": 10,
+                "is_published": True,
+                "updated_at": now_iso,
+            }
+            problems_col.update_one(
+                {"problem_id": p_id_new, "round_number": 1},
+                {"$set": new_problem_doc},
                 upsert=True
             )
-            synced_count += 1
+            all_problems.append(new_problem_doc)
+            problem_doc = new_problem_doc
+
+        p_id = problem_doc.get("problem_id") or prob_id
+        p_num = problem_doc.get("problem_number") or parsed_num
+        p_title = problem_doc.get("title") or prob_title
+
+        teams_col.update_one(
+            {"_id": team_doc["_id"]},
+            {"$set": {
+                "assigned_problem_id": p_id,
+                "assigned_problem_number": p_num,
+                "assigned_problem_title": p_title,
+                "allocated_at": item.get("allocated_at") or now_iso,
+                "allocation_source": "GOOGLE_FORMS_BACKUP"
+            }}
+        )
+        # Update allocations collection in sync with teams collection
+        allocations_col.update_one(
+            {"team_id": team_doc.get("team_id")},
+            {"$set": {
+                "team_id": team_doc.get("team_id"),
+                "team_name": team_doc.get("team_name"),
+                "institution": team_doc.get("institution", ""),
+                "problem_id": p_id,
+                "problem_number": p_num,
+                "problem_title": p_title,
+                "allocated_at": item.get("allocated_at") or now_iso,
+                "allocated_by": "Google Forms Backup System"
+            }},
+            upsert=True
+        )
+        synced_count += 1
 
     if synced_count > 0:
+        problems_col.update_many({}, {"$set": {"is_published": True, "updated_at": now_iso}})
+        for r_n in [1, 2, 3]:
+            rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": True, "updated_at": now_iso}})
         config_col.update_one(
             {"_id": "global_allocation_config"},
             {"$set": {

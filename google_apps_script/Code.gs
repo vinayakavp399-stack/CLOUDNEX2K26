@@ -740,29 +740,120 @@ function saveProblemsToSheet(problemsList) {
 // -----------------------------------------------------------------------------
 function getAllocationsFromSheet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName(SHEET_ALLOCATIONS);
-  if (!sheet || sheet.getLastRow() <= 1) {
-    return [];
+  var problems = getProblemsFromSheet();
+  var probTitleById = {};
+  for (var p = 0; p < problems.length; p++) {
+    if (problems[p].problem_id) {
+      probTitleById[String(problems[p].problem_id).trim().toLowerCase()] = problems[p].title || "";
+    }
   }
 
-  var data = sheet.getDataRange().getValues();
   var allocations = [];
-  for (var i = 1; i < data.length; i++) {
-    var row = data[i];
-    var tid = String(row[0] || "").trim();
-    if (!tid) continue;
+  var seenTeams = {};
 
-    allocations.push({
-      team_id: tid,
-      team_name: String(row[1] || ""),
-      leader_name: String(row[2] || ""),
-      leader_email: String(row[3] || ""),
-      assigned_problem_id: String(row[4] || ""),
-      assigned_problem_title: String(row[5] || ""),
-      allocated_at: String(row[6] || ""),
-      sync_status: String(row[7] || "SYNCED")
-    });
+  var sheet = ss.getSheetByName(SHEET_ALLOCATIONS);
+  if (sheet && sheet.getLastRow() > 1) {
+    var data = sheet.getDataRange().getValues();
+    for (var i = 1; i < data.length; i++) {
+      var row = data[i];
+      var tid = String(row[0] || "").trim();
+      var tname = String(row[1] || "").trim();
+      if (!tid && !tname) continue;
+
+      var pid = String(row[4] || "").trim();
+      var ptitle = String(row[5] || "").trim();
+      if (!ptitle && pid && probTitleById[pid.toLowerCase()]) {
+        ptitle = probTitleById[pid.toLowerCase()];
+      }
+
+      var item = {
+        team_id: tid,
+        team_name: tname,
+        leader_name: String(row[2] || ""),
+        leader_email: String(row[3] || ""),
+        assigned_problem_id: pid,
+        assigned_problem_title: ptitle,
+        problem_id: pid,
+        problem_title: ptitle,
+        allocated_at: String(row[6] || ""),
+        sync_status: String(row[7] || "SYNCED")
+      };
+      allocations.push(item);
+      if (tid) seenTeams[tid.toLowerCase()] = allocations.length - 1;
+    }
   }
+
+  // Fallback: read Form Responses sheet if a Problem column exists there
+  var sheets = ss.getSheets();
+  var formSheet = null;
+  for (var s = 0; s < sheets.length; s++) {
+    var sname = sheets[s].getName().toLowerCase();
+    if (sname !== SHEET_ALLOCATIONS.toLowerCase() && (sname.indexOf("form") !== -1 || sname.indexOf("response") !== -1)) {
+      formSheet = sheets[s];
+      break;
+    }
+  }
+
+  if (formSheet && formSheet.getLastRow() > 1) {
+    var fData = formSheet.getDataRange().getValues();
+    var headers = fData[0];
+    var colTid = -1, colTname = -1, colLeader = -1, colEmail = -1, colProb = -1;
+    for (var c = 0; c < headers.length; c++) {
+      var h = String(headers[c] || "").toLowerCase();
+      if (colTid === -1 && h.indexOf("team id") !== -1) colTid = c;
+      else if (colTname === -1 && h.indexOf("team name") !== -1) colTname = c;
+      else if (colLeader === -1 && (h.indexOf("leader") !== -1 || h.indexOf("name") !== -1)) colLeader = c;
+      else if (colEmail === -1 && h.indexOf("email") !== -1) colEmail = c;
+      if (colProb === -1 && (h.indexOf("problem") !== -1 || h.indexOf("statement") !== -1)) colProb = c;
+    }
+
+    if (colProb !== -1 && (colTid !== -1 || colTname !== -1)) {
+      for (var r = 1; r < fData.length; r++) {
+        var fRow = fData[r];
+        var fTid = colTid !== -1 ? String(fRow[colTid] || "").trim() : "";
+        var fTname = colTname !== -1 ? String(fRow[colTname] || "").trim() : "";
+        var fProb = String(fRow[colProb] || "").trim();
+        if ((!fTid && !fTname) || !fProb) continue;
+
+        var fPid = fProb;
+        var fPtitle = "";
+        var m = fProb.match(/^(PS-\d+)\s*[:\-–]?\s*(.*)$/i);
+        if (m) {
+          fPid = m[1].toUpperCase();
+          fPtitle = (m[2] || "").trim();
+        }
+        if (!fPtitle && probTitleById[fPid.toLowerCase()]) {
+          fPtitle = probTitleById[fPid.toLowerCase()];
+        } else if (!m) {
+          fPid = "";
+          fPtitle = fProb;
+        }
+
+        var key = fTid ? fTid.toLowerCase() : "";
+        if (key && seenTeams[key] !== undefined && !allocations[seenTeams[key]].assigned_problem_id && !allocations[seenTeams[key]].assigned_problem_title) {
+          allocations[seenTeams[key]].assigned_problem_id = fPid;
+          allocations[seenTeams[key]].assigned_problem_title = fPtitle;
+          allocations[seenTeams[key]].problem_id = fPid;
+          allocations[seenTeams[key]].problem_title = fPtitle;
+        } else if (!key || seenTeams[key] === undefined) {
+          allocations.push({
+            team_id: fTid,
+            team_name: fTname,
+            leader_name: colLeader !== -1 ? String(fRow[colLeader] || "") : "",
+            leader_email: colEmail !== -1 ? String(fRow[colEmail] || "") : "",
+            assigned_problem_id: fPid,
+            assigned_problem_title: fPtitle,
+            problem_id: fPid,
+            problem_title: fPtitle,
+            allocated_at: fRow[0] ? String(fRow[0]) : "",
+            sync_status: "FORM_RESPONSE"
+          });
+          if (key) seenTeams[key] = allocations.length - 1;
+        }
+      }
+    }
+  }
+
   return allocations;
 }
 

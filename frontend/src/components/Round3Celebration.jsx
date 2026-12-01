@@ -144,16 +144,6 @@ export default function Round3Celebration({
     !winnerAnnouncement?.held
   );
 
-  const isWinner = Boolean(
-    isWinnerAnnounced &&
-    checkTeamMatch(winnerAnnouncement?.winner, team, user, teamId)
-  );
-
-  const isRunnerUp = Boolean(
-    isWinnerAnnounced &&
-    checkTeamMatch(winnerAnnouncement?.runner_up, team, user, teamId)
-  );
-
   // Results are announced if explicitly announced, winner timer expired, or countdown timer expired in real-time
   const isAnnounced = Boolean(
     resultsAnnounced ||
@@ -178,6 +168,20 @@ export default function Round3Celebration({
       user?.is_eliminated ||
       team?.status === 'ELIMINATED'
     ))
+  );
+
+  const isWinner = Boolean(
+    isWinnerAnnounced &&
+    isTeamQualified &&
+    !isTeamEliminated &&
+    checkTeamMatch(winnerAnnouncement?.winner, team, user, teamId)
+  );
+
+  const isRunnerUp = Boolean(
+    isWinnerAnnounced &&
+    isTeamQualified &&
+    !isTeamEliminated &&
+    checkTeamMatch(winnerAnnouncement?.runner_up, team, user, teamId)
   );
 
   // High-precision live ticker (ticks every 250ms but only re-renders on second change)

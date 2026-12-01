@@ -886,28 +886,35 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
       return;
     }
 
-    // Determine winner and runner up automatically from round 3 marks
+    // Determine winner and runner up strictly from R3-qualified teams based ONLY on Round 3 marks
     const qualifiedTeams = [...(teams || [])]
-      .filter(t => t.is_qualified_r3)
+      .filter(t => t.is_qualified_r3 && !t.is_eliminated)
       .sort((a, b) => {
-        const scA = parseFloat(a.scores_by_round?.['3'] ?? a.r3_score ?? 0);
-        const scB = parseFloat(b.scores_by_round?.['3'] ?? b.r3_score ?? 0);
+        const rawA = a.scores_by_round?.['3'] ?? a.r3_score;
+        const rawB = b.scores_by_round?.['3'] ?? b.r3_score;
+        const scA = rawA !== undefined && rawA !== null ? parseFloat(rawA) : -1;
+        const scB = rawB !== undefined && rawB !== null ? parseFloat(rawB) : -1;
         return scB - scA;
       });
 
-    const optWinner = winnerAnnouncement?.winner || overview?.winner_announcement?.winner || (qualifiedTeams[0] ? {
+    if (qualifiedTeams.length === 0) {
+      setErrorMsg("Cannot announce winners: No active qualified teams found for Round 3.");
+      return;
+    }
+
+    const optWinner = {
       team_id: qualifiedTeams[0].team_id,
       team_name: qualifiedTeams[0].team_name,
       institution: qualifiedTeams[0].institution,
       r3_score: parseFloat(qualifiedTeams[0].scores_by_round?.['3'] ?? qualifiedTeams[0].r3_score ?? 0)
-    } : null);
+    };
 
-    const optRunnerUp = winnerAnnouncement?.runner_up || overview?.winner_announcement?.runner_up || (qualifiedTeams[1] ? {
+    const optRunnerUp = qualifiedTeams[1] ? {
       team_id: qualifiedTeams[1].team_id,
       team_name: qualifiedTeams[1].team_name,
       institution: qualifiedTeams[1].institution,
       r3_score: parseFloat(qualifiedTeams[1].scores_by_round?.['3'] ?? qualifiedTeams[1].r3_score ?? 0)
-    } : null);
+    } : null;
 
     const instantWinnerDoc = {
       key: 'winner_announcement',
@@ -1007,7 +1014,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
   ]);
 
   const handleStartGoLive = async (seconds = 10) => {
-    const hasQualified = Array.isArray(teams) && teams.some(t => t.is_qualified_r3);
+    const hasQualified = Array.isArray(teams) && teams.some(t => t.is_qualified_r3 && !t.is_eliminated);
     if (!hasQualified) {
       setErrorMsg("Cannot announce winners: No teams have been qualified for Round 3 yet. Please qualify teams for Round 3 first.");
       return;
@@ -1772,7 +1779,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
       const targetTeam = (teams || []).find((t) => t.team_id === teamId);
       const r1 = parseFloat(targetTeam?.scores_by_round?.['1'] || 0);
       const r2 = parseFloat(targetTeam?.scores_by_round?.['2'] || 0);
-      const totalR12 = (r1 + r2) > 0 ? (r1 + r2) : parseFloat(targetTeam?.total_score || 0);
+      const totalR12 = r1 + r2;
 
       // Record optimistic lock to prevent bounce-back
       recentQualificationsRef.current[teamId] = { shouldQualify, timestamp: Date.now() };
@@ -3662,11 +3669,11 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                     const sortedTeams = [...filteredTeams].sort((a, b) => {
                       const r1A = parseFloat(a.scores_by_round?.['1'] || 0);
                       const r2A = parseFloat(a.scores_by_round?.['2'] || 0);
-                      const scoreA = (r1A + r2A) > 0 ? (r1A + r2A) : parseFloat(a.total_score || 0);
+                      const scoreA = r1A + r2A;
 
                       const r1B = parseFloat(b.scores_by_round?.['1'] || 0);
                       const r2B = parseFloat(b.scores_by_round?.['2'] || 0);
-                      const scoreB = (r1B + r2B) > 0 ? (r1B + r2B) : parseFloat(b.total_score || 0);
+                      const scoreB = r1B + r2B;
 
                       return scoreB - scoreA;
                     });
@@ -3674,9 +3681,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                     return sortedTeams.map((t, idx) => {
                       const r1Pts = t.scores_by_round?.['1'];
                       const r2Pts = t.scores_by_round?.['2'];
-                      const combinedScore = (parseFloat(r1Pts || 0) + parseFloat(r2Pts || 0)) > 0
-                        ? (parseFloat(r1Pts || 0) + parseFloat(r2Pts || 0))
-                        : parseFloat(t.total_score || 0);
+                      const combinedScore = parseFloat(r1Pts || 0) + parseFloat(r2Pts || 0);
 
                       const isQualified = Boolean(t.is_qualified_r3);
                       const isEliminated = Boolean(t.is_eliminated);
@@ -3969,8 +3974,13 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-slate-400 text-[11px] mt-0.5">
-                                  {t.team_id} &bull; {t.institution || 'GM University'} &bull; Leader: {t.leader_name}
+                                <div className="text-slate-400 text-[11px] mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                  <span>{t.team_id} &bull; {t.institution || 'GM University'} &bull; Leader: {t.leader_name}</span>
+                                  {(t.assigned_problem_id || t.assigned_problem_title) && (
+                                    <span className="px-1.5 py-0.5 rounded bg-cyan-950/70 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold" title={t.assigned_problem_title || ''}>
+                                      {t.assigned_problem_id || 'PS'}{t.assigned_problem_title ? `: ${t.assigned_problem_title}` : ''}
+                                    </span>
+                                  )}
                                 </div>
                               </td>
 
@@ -4187,10 +4197,10 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
 
             {/* Qualified Teams List / Table */}
             {(() => {
-              // Filter ONLY qualified teams and sort:
+              // Filter ONLY active Round 3 qualified teams and sort:
               // Strictly by Round 3 marks if evaluated, otherwise by Round 1 & Round 2 cumulative score descending
               const qualified = teams
-                .filter((t) => t.is_qualified_r3)
+                .filter((t) => t.is_qualified_r3 && !t.is_eliminated)
                 .slice()
                 .sort((a, b) => {
                   const r3A = a.scores_by_round?.['3'] !== undefined && a.scores_by_round?.['3'] !== null
@@ -4209,11 +4219,11 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                   // Pre-Round 3 scoring: sort strictly by Round 1 & Round 2 cumulative score
                   const r1A = parseFloat(a.scores_by_round?.['1'] || 0);
                   const r2A = parseFloat(a.scores_by_round?.['2'] || 0);
-                  const scoreA = (r1A + r2A) > 0 ? (r1A + r2A) : parseFloat(a.total_score || 0);
+                  const scoreA = r1A + r2A;
 
                   const r1B = parseFloat(b.scores_by_round?.['1'] || 0);
                   const r2B = parseFloat(b.scores_by_round?.['2'] || 0);
-                  const scoreB = (r1B + r2B) > 0 ? (r1B + r2B) : parseFloat(b.total_score || 0);
+                  const scoreB = r1B + r2B;
 
                   if (scoreB !== scoreA) {
                     return scoreB - scoreA;
@@ -4365,9 +4375,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                                 {(() => {
                                   const r1 = t.scores_by_round?.['1'];
                                   const r2 = t.scores_by_round?.['2'];
-                                  const combined = (parseFloat(r1 || 0) + parseFloat(r2 || 0)) > 0
-                                    ? (parseFloat(r1 || 0) + parseFloat(r2 || 0))
-                                    : parseFloat(t.total_score || 0);
+                                  const combined = parseFloat(r1 || 0) + parseFloat(r2 || 0);
                                   return (
                                     <div>
                                       <span className="font-bold text-amber-300 text-xs font-mono-code block">
@@ -4383,10 +4391,19 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
 
                               {/* Problem Statement */}
                               <td className="py-3.5 px-4">
-                                {t.problem_statement_id ? (
-                                  <span className="px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-500/30 text-cyan-300 font-bold">
-                                    {t.problem_statement_id}
-                                  </span>
+                                {(t.assigned_problem_id || t.problem_statement_id || t.assigned_problem_title) ? (
+                                  <div className="space-y-0.5 max-w-[220px]">
+                                    {(t.assigned_problem_id || t.problem_statement_id) && (
+                                      <span className="inline-block px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-500/30 text-cyan-300 font-bold">
+                                        {t.assigned_problem_id || t.problem_statement_id}
+                                      </span>
+                                    )}
+                                    {t.assigned_problem_title && (
+                                      <span className="block text-[11px] text-slate-300 truncate" title={t.assigned_problem_title}>
+                                        {t.assigned_problem_title}
+                                      </span>
+                                    )}
+                                  </div>
                                 ) : (
                                   <span className="text-slate-500">—</span>
                                 )}
@@ -4462,16 +4479,23 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                 (winnerAnnouncement?.is_timer_active || isAnnouncing || (announcementCountdown !== null && announcementCountdown > 0))
               );
               const qualifiedR3Teams = [...(teams || [])]
-                .filter((t) => t.is_qualified_r3)
+                .filter((t) => t.is_qualified_r3 && !t.is_eliminated)
                 .sort((a, b) => {
-                  const scA = parseFloat(a.scores_by_round?.['3'] ?? a.r3_score ?? 0);
-                  const scB = parseFloat(b.scores_by_round?.['3'] ?? b.r3_score ?? 0);
+                  const rawA = a.scores_by_round?.['3'] ?? a.r3_score;
+                  const rawB = b.scores_by_round?.['3'] ?? b.r3_score;
+                  const scA = rawA !== undefined && rawA !== null ? parseFloat(rawA) : -1;
+                  const scB = rawB !== undefined && rawB !== null ? parseFloat(rawB) : -1;
                   return scB - scA;
                 });
               const hasR3Qualifiers = qualifiedR3Teams.length > 0;
+              const qualifiedR3Ids = new Set(qualifiedR3Teams.map((t) => t.team_id));
 
-              const winner = winnerAnnouncement?.winner || overview?.winner_announcement?.winner || qualifiedR3Teams[0];
-              const runnerUp = winnerAnnouncement?.runner_up || overview?.winner_announcement?.runner_up || qualifiedR3Teams[1];
+              const winner = qualifiedR3Teams[0]
+                || (winnerAnnouncement?.winner && (qualifiedR3Ids.size === 0 || qualifiedR3Ids.has(winnerAnnouncement.winner.team_id)) ? winnerAnnouncement.winner : null)
+                || (overview?.winner_announcement?.winner && (qualifiedR3Ids.size === 0 || qualifiedR3Ids.has(overview.winner_announcement.winner.team_id)) ? overview.winner_announcement.winner : null);
+              const runnerUp = qualifiedR3Teams[1]
+                || (winnerAnnouncement?.runner_up && qualifiedR3Ids.has(winnerAnnouncement.runner_up.team_id) ? winnerAnnouncement.runner_up : null)
+                || (overview?.winner_announcement?.runner_up && qualifiedR3Ids.has(overview.winner_announcement.runner_up.team_id) ? overview.winner_announcement.runner_up : null);
 
               return (
                 <div className="space-y-6">
@@ -4816,6 +4840,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                           </div>
 
                           {/* ── RUNNER UP CARD ── */}
+                          {runnerUp && (
                           <div className="rounded-2xl overflow-hidden relative"
                             style={{
                               background: 'linear-gradient(135deg,rgba(6,182,212,0.4) 0%,rgba(30,27,75,0.85) 40%,rgba(2,6,23,0.98) 75%,rgba(236,72,153,0.25) 100%)',
@@ -4842,7 +4867,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                                     textShadow: '0 0 20px rgba(6,182,212,0.85), 0 2px 4px rgba(0,0,0,0.95)'
                                   }}
                                 >
-                                  {runnerUp ? runnerUp.team_name : '1st Runner Up'}
+                                  {runnerUp.team_name}
                                 </h3>
                               </div>
                             </div>
@@ -4857,7 +4882,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                               </p>
                               <p className="text-xs sm:text-sm font-sans leading-relaxed" style={{ color: '#e0f2fe' }}>
                                 The race was fierce, and{' '}
-                                <strong className="font-black" style={{ color: '#38bdf8' }}>{runnerUp ? runnerUp.team_name : 'this team'}</strong>{' '}
+                                <strong className="font-black" style={{ color: '#38bdf8' }}>{runnerUp.team_name}</strong>{' '}
                                 gave everything on the grid. Runner Up at CLOUDNEX is no small feat —{' '}
                                 <strong className="italic font-bold" style={{ color: '#2dd4bf' }}>it's a testament to world-class talent.</strong>
                               </p>
@@ -4866,6 +4891,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                               </p>
                             </div>
                           </div>
+                          )}
 
                         </div>
                       </div>

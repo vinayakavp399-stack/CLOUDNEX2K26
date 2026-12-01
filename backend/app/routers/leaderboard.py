@@ -134,32 +134,8 @@ async def get_public_winner_announcement():
     if _WINNER_CACHE is not None and (now - _WINNER_CACHE_TS) < _WINNER_TTL:
         return _WINNER_CACHE
 
-    settings_col = db_manager.get_collection("system_settings")
-    doc = await asyncio.to_thread(settings_col.find_one, {"key": "winner_announcement"})
-    if not doc:
-        res = {
-            "key": "winner_announcement",
-            "is_announced": False,
-            "is_timer_active": False,
-            "announcement_time": None,
-            "timer_seconds": 10,
-            "held": False,
-            "winner": None,
-            "runner_up": None,
-            "updated_at": None
-        }
-    else:
-        res = {
-            "key": "winner_announcement",
-            "is_announced": bool(doc.get("is_announced", False)),
-            "is_timer_active": bool(doc.get("is_timer_active", False)),
-            "announcement_time": doc.get("announcement_time"),
-            "timer_seconds": doc.get("timer_seconds", 10),
-            "held": bool(doc.get("held", False)),
-            "winner": doc.get("winner"),
-            "runner_up": doc.get("runner_up"),
-            "updated_at": doc.get("updated_at")
-        }
+    from app.routers.admin import get_winner_announcement_data
+    res = await asyncio.to_thread(get_winner_announcement_data)
 
     _WINNER_CACHE = res
     _WINNER_CACHE_TS = now

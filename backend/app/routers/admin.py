@@ -92,8 +92,9 @@ def get_winner_announcement_data():
         "announcement_time": doc.get("announcement_time"),
         "timer_seconds": doc.get("timer_seconds", 10),
         "held": bool(doc.get("held", False)),
-        "winner": doc.get("winner") if doc.get("is_announced") else (auto_w or doc.get("winner")),
-        "runner_up": doc.get("runner_up") if doc.get("is_announced") else (auto_r or doc.get("runner_up")),
+        # Always derive winner & runner-up strictly from current R3-qualified teams ranked by R3 marks
+        "winner": auto_w,
+        "runner_up": auto_r,
         "updated_at": doc.get("updated_at")
     }
 
@@ -188,36 +189,18 @@ def compute_winner_and_runner_up():
                 r3_score = r3_evals[tid]
         return r3_score
 
-    # Check for teams explicitly qualified for Round 3
-    qualified = [t for t in all_teams if t.get("is_qualified_r3")]
-
-    # If no teams are marked qualified_r3, check if any teams have round 3 evaluations/marks
+    # STRICT RULE: Final winner announcement ONLY includes active teams qualified for Round 3
+    qualified = [t for t in all_teams if t.get("is_qualified_r3") and not t.get("is_eliminated")]
     if not qualified:
-        teams_with_r3 = [t for t in all_teams if get_team_r3_score(t) >= 0]
-        if teams_with_r3:
-            qualified = teams_with_r3
-        else:
-            qualified = [t for t in all_teams if not t.get("is_eliminated")]
-            if not qualified:
-                qualified = all_teams
+        return None, None
 
     def sort_key(t):
-        r3_score = get_team_r3_score(t)
-        total = float(t.get("total_score") or 0.0)
-        # Primary: Round 3 marks descending!
-        # Secondary: Total score descending
-        return (r3_score, total)
+        # Strictly sort by Round 3 marks descending (never Round 1/2 or combined total_score)
+        return get_team_r3_score(t)
 
     sorted_teams = sorted(qualified, key=sort_key, reverse=True)
     winner = sorted_teams[0] if len(sorted_teams) > 0 else None
     runner_up = sorted_teams[1] if len(sorted_teams) > 1 else None
-
-    # If only 1 team in qualified list, pick runner-up from remaining teams if available
-    if not runner_up and winner and len(all_teams) > 1:
-        remaining = [t for t in all_teams if str(t.get("team_id")) != str(winner.get("team_id"))]
-        if remaining:
-            remaining_sorted = sorted(remaining, key=sort_key, reverse=True)
-            runner_up = remaining_sorted[0]
 
     def format_with_r3(t):
         if not t:
@@ -918,15 +901,20 @@ async def set_winner_announcement(
 
     if action in ["set", "announce_now"]:
         teams_col = db_manager.get_collection("teams")
-        num_qualified = teams_col.count_documents({"is_qualified_r3": True}) if hasattr(teams_col, "count_documents") else len([t for t in teams_col.find({}) if t.get("is_qualified_r3")])
+        num_qualified = (
+            teams_col.count_documents({"is_qualified_r3": True, "is_eliminated": {"$ne": True}})
+            if hasattr(teams_col, "count_documents")
+            else len([t for t in teams_col.find({}) if t.get("is_qualified_r3") and not t.get("is_eliminated")])
+        )
         if num_qualified == 0:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Cannot announce winners: No teams have been qualified for Round 3 yet. Please qualify teams for Round 3 first before announcing winners."
             )
 
-    # Per championship regulations, winner and runner up are determined automatically based on Round 3 marks.
-    # The admin cannot manually select winners; the system computes them automatically.
+    from app.routers.leaderboard import invalidate_winner_cache
+
+    # Per championship regulations, winner and runner up are determined strictly from Round 3 qualified teams based on Round 3 marks only.
     final_winner, final_runner_up = compute_winner_and_runner_up()
 
     if action == "announce_now":
@@ -953,6 +941,7 @@ async def set_winner_announcement(
             "details": {"winner": final_winner, "runner_up": final_runner_up},
             "timestamp": now_iso
         })
+        invalidate_winner_cache()
         await ws_manager.broadcast("WINNER_ANNOUNCEMENT_UPDATED", update_doc)
         await ws_manager.broadcast("LEADERBOARD_SETTINGS_CHANGED", {"visibility_mode": "PUBLIC"})
         await ws_manager.broadcast("LEADERBOARD_UPDATED", {"timestamp": now_iso})
@@ -974,6 +963,7 @@ async def set_winner_announcement(
             "details": {"held": True},
             "timestamp": now_iso
         })
+        invalidate_winner_cache()
         await ws_manager.broadcast("WINNER_ANNOUNCEMENT_UPDATED", update_doc)
         return {"message": "Winner announcement concealed / hidden.", **update_doc}
 
@@ -995,6 +985,7 @@ async def set_winner_announcement(
             "details": {"reset": True},
             "timestamp": now_iso
         })
+        invalidate_winner_cache()
         await ws_manager.broadcast("WINNER_ANNOUNCEMENT_UPDATED", update_doc)
         return {"message": "Winner announcement reset to draft mode.", **update_doc}
 
@@ -1021,20 +1012,22 @@ async def set_winner_announcement(
             "details": {"seconds": total_seconds, "announcement_time": target_iso, "winner": final_winner, "runner_up": final_runner_up},
             "timestamp": now_iso
         })
+        invalidate_winner_cache()
 
         async def auto_announce_winner_after_timer(wait_sec, exp_target_iso):
             await asyncio.sleep(wait_sec)
             cur = settings_col.find_one({"key": "winner_announcement"})
             if cur and cur.get("is_timer_active") and not cur.get("is_announced") and not cur.get("held"):
                 now_ann = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+                fresh_w, fresh_r = compute_winner_and_runner_up()
                 ann_doc = {
                     "key": "winner_announcement",
                     "is_announced": True,
                     "is_timer_active": False,
                     "announcement_time": None,
                     "held": False,
-                    "winner": cur.get("winner") or final_winner,
-                    "runner_up": cur.get("runner_up") or final_runner_up,
+                    "winner": fresh_w,
+                    "runner_up": fresh_r,
                     "updated_at": now_ann
                 }
                 settings_col.update_one({"key": "winner_announcement"}, {"$set": ann_doc}, upsert=True)
@@ -1043,6 +1036,7 @@ async def set_winner_announcement(
                     {"$set": {"visibility_mode": "PUBLIC", "updated_at": now_ann}},
                     upsert=True
                 )
+                invalidate_winner_cache()
                 await ws_manager.broadcast("WINNER_ANNOUNCEMENT_UPDATED", ann_doc)
                 await ws_manager.broadcast("LEADERBOARD_SETTINGS_CHANGED", {"visibility_mode": "PUBLIC"})
                 await ws_manager.broadcast("LEADERBOARD_UPDATED", {"timestamp": now_ann})
@@ -1686,6 +1680,8 @@ async def update_qualifications(
         )
 
     # Instantly notify all race control & qualification consoles
+    from app.routers.leaderboard import invalidate_winner_cache
+    invalidate_winner_cache()
     await ws_manager.broadcast("QUALIFICATIONS_UPDATED", {"updated": updated})
 
     return {
@@ -1803,36 +1799,28 @@ def _get_allocation_stats_sync():
 
     problems.sort(key=lambda p: int(p.get("problem_number") or 0))
 
-    # Fetch active allocations
+    # Fetch active allocations (prefer team document assignment so Google Forms / Admin updates always match)
     allocations = allocations_col.find()
+    alloc_by_team = {a.get("team_id"): a for a in allocations if a.get("team_id")}
     allocated_team_ids = set()
     problem_team_map = {p.get("problem_id", f"PS-{p.get('problem_number', 0):02d}"): [] for p in problems}
+    pid_lookup = {str(k).upper(): k for k in problem_team_map.keys()}
 
-    for alloc in allocations:
-        t_id = alloc.get("team_id")
-        allocated_team_ids.add(t_id)
-        pid = alloc.get("problem_id")
-        if pid in problem_team_map:
-            problem_team_map[pid].append({
-                "team_id": t_id,
-                "team_name": alloc.get("team_name"),
-                "institution": alloc.get("institution", ""),
-                "allocated_at": alloc.get("allocated_at")
-            })
-
-    # Also fallback check if team doc has assigned_problem_id directly
     for t in eligible_teams:
         t_id = t.get("team_id")
-        pid = t.get("assigned_problem_id")
-        if pid and t_id not in allocated_team_ids:
-            allocated_team_ids.add(t_id)
-            if pid in problem_team_map:
-                problem_team_map[pid].append({
-                    "team_id": t_id,
-                    "team_name": t.get("team_name"),
-                    "institution": t.get("institution", ""),
-                    "allocated_at": t.get("allocated_at")
-                })
+        alloc_rec = alloc_by_team.get(t_id) or {}
+        raw_pid = t.get("assigned_problem_id") or alloc_rec.get("problem_id")
+        if not raw_pid:
+            continue
+        canonical_pid = pid_lookup.get(str(raw_pid).strip().upper(), raw_pid)
+        allocated_team_ids.add(t_id)
+        if canonical_pid in problem_team_map:
+            problem_team_map[canonical_pid].append({
+                "team_id": t_id,
+                "team_name": t.get("team_name") or alloc_rec.get("team_name"),
+                "institution": t.get("institution", "") or alloc_rec.get("institution", ""),
+                "allocated_at": t.get("allocated_at") or alloc_rec.get("allocated_at")
+            })
 
     allocated_count = len(allocated_team_ids)
     unallocated_count = max(0, eligible_count - allocated_count)
