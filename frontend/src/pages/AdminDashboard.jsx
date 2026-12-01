@@ -10,7 +10,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useRaceSocket } from '../context/RaceSocketContext';
 import { useTheme } from '../context/ThemeContext';
-import { api } from '../api/client';
+import { api, API_BASE } from '../api/client';
 import CountdownTimer from '../components/CountdownTimer';
 import dashboardBg from '../assets/dashboard_bg.jpg';
 
@@ -4101,7 +4101,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                                       type="button"
                                       onClick={() => {
                                         const fileName = sub.file_path || sub.file_name;
-                                        const fileUrl = `/api/v1/submissions/file/${fileName}`;
+                                        const fileUrl = `${API_BASE}/submissions/file/${fileName}`;
                                         setPreviewFile({
                                           url: fileUrl,
                                           filename: sub.file_name || fileName,
@@ -4117,7 +4117,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                                       <span>View GIF / Image ({sub.file_name || 'File'})</span>
                                     </button>
                                     <a
-                                      href={`/api/v1/submissions/file/${sub.file_path || sub.file_name}`}
+                                      href={`${API_BASE}/submissions/file/${sub.file_path || sub.file_name}`}
                                       target="_blank"
                                       rel="noreferrer"
                                       className="p-1 rounded-lg bg-slate-900 border border-white/10 text-slate-400 hover:text-white hover:border-amber-500/40"
@@ -5026,7 +5026,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                             type="button"
                             onClick={() => {
                               const fileName = sub.file_path || sub.file_name;
-                              const fileUrl = `/api/v1/submissions/file/${fileName}`;
+                              const fileUrl = `${API_BASE}/submissions/file/${fileName}`;
                               setPreviewFile({
                                 url: fileUrl,
                                 filename: sub.file_name || fileName,
@@ -5041,7 +5041,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                             <span>Open Blueprint ({sub.file_name || 'File'})</span>
                           </button>
                           <a
-                            href={`/api/v1/submissions/file/${sub.file_path || sub.file_name}`}
+                            href={`${API_BASE}/submissions/file/${sub.file_path || sub.file_name}`}
                             target="_blank"
                             rel="noreferrer"
                             className="p-1.5 rounded-lg bg-slate-900 border border-white/10 text-slate-400 hover:text-white"

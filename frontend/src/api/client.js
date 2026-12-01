@@ -1,4 +1,4 @@
-const PROD_BACKEND_URL = 'https://cloudnex-backend.onrender.com';
+const PROD_BACKEND_URL = 'https://cloudnex2k26.duckdns.org';
 export const API_BASE = import.meta.env.VITE_API_URL
   ? `${import.meta.env.VITE_API_URL.replace(/\/+$/, '')}/api/v1`
   : (import.meta.env.PROD ? `${PROD_BACKEND_URL}/api/v1` : '/api/v1');

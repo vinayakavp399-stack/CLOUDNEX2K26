@@ -8,7 +8,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useRaceSocket } from '../context/RaceSocketContext';
 import { useTheme } from '../context/ThemeContext';
-import { api } from '../api/client';
+import { api, API_BASE } from '../api/client';
 import CircuitTrack from '../components/CircuitTrack';
 import Round3Celebration from '../components/Round3Celebration';
 import RulesAndRegulationsModal from '../components/RulesAndRegulationsModal';
@@ -1352,7 +1352,7 @@ export default function ParticipantDashboard({ onLogout }) {
                     <div className="text-slate-300 flex items-center space-x-1.5">
                       <span>Uploaded File:</span>
                       <a
-                        href={`/api/v1/submissions/file/${activeSubmission.file_path || activeSubmission.file_name}`}
+                        href={`${API_BASE}/submissions/file/${activeSubmission.file_path || activeSubmission.file_name}`}
                         target="_blank"
                         rel="noreferrer"
                         className="text-amber-400 hover:text-amber-300 underline font-bold inline-flex items-center space-x-1"
@@ -1395,7 +1395,7 @@ export default function ParticipantDashboard({ onLogout }) {
                     <div className="pt-2 text-xs font-mono-code flex items-center justify-center space-x-1.5">
                       <span className="text-slate-400">GIF / Image on record:</span>
                       <a
-                        href={`/api/v1/submissions/file/${activeSubmission.file_path || activeSubmission.file_name}`}
+                        href={`${API_BASE}/submissions/file/${activeSubmission.file_path || activeSubmission.file_name}`}
                         target="_blank"
                         rel="noreferrer"
                         className="text-cyan-400 hover:text-cyan-300 underline font-bold inline-flex items-center space-x-1"

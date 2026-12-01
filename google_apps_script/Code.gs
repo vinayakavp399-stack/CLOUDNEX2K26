@@ -24,7 +24,7 @@
 // -----------------------------------------------------------------------------
 var SHEET_ALLOCATIONS = "Allocations";
 var SHEET_PROBLEMS = "ProblemStatements";
-var BACKEND_URL = "https://cloudnex-backend.onrender.com/api/v1";
+var BACKEND_URL = "https://cloudnex2k26.duckdns.org/api/v1";
 
 // Default problem statements if none synced yet from the website
 var DEFAULT_PROBLEMS = [
