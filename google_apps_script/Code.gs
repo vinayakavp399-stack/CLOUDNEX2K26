@@ -871,6 +871,20 @@ function getProblemsFromSheet() {
     });
   }
 
+  // Merge any missing DEFAULT_PROBLEMS (e.g., PS-11..PS-20 if sheet only had 10 rows)
+  var seenProbIds = {};
+  for (var k = 0; k < problems.length; k++) {
+    seenProbIds[String(problems[k].problem_id || "").trim().toUpperCase()] = true;
+  }
+  for (var d = 0; d < DEFAULT_PROBLEMS.length; d++) {
+    var dp = DEFAULT_PROBLEMS[d];
+    var dpid = String(dp.problem_id || "").trim().toUpperCase();
+    if (dpid && !seenProbIds[dpid]) {
+      problems.push(dp);
+      seenProbIds[dpid] = true;
+    }
+  }
+
   return problems.length > 0 ? problems : DEFAULT_PROBLEMS;
 }
 
@@ -1258,13 +1272,66 @@ function onFormSubmit(e) {
 // -----------------------------------------------------------------------------
 // TEAM PROBLEM LOOKUP (Matches Website & Backup Allocations)
 // -----------------------------------------------------------------------------
+function findMatchingProblem(problems, assignedPid, assignedTitle) {
+  var pidClean = String(assignedPid || "").trim().toLowerCase();
+  var titleClean = String(assignedTitle || "").trim().toLowerCase();
+  if (pidClean === "unassigned") pidClean = "";
+
+  var normalizedNum = null;
+  if (pidClean) {
+    var mNum = pidClean.match(/(\d+)/);
+    if (mNum) normalizedNum = parseInt(mNum[1], 10);
+  }
+
+  for (var p = 0; p < problems.length; p++) {
+    var cur = problems[p];
+    var curPid = String(cur.problem_id || "").trim().toLowerCase();
+    if (pidClean && curPid === pidClean) return cur;
+    if (normalizedNum !== null && (curPid === ("ps-" + ("0" + normalizedNum).slice(-2)) || Number(cur.problem_number) === normalizedNum)) {
+      return cur;
+    }
+    if (titleClean && String(cur.title || "").trim().toLowerCase() === titleClean) {
+      return cur;
+    }
+  }
+  return null;
+}
+
+function fetchLiveBackendTeamProblem(teamQuery) {
+  try {
+    var url = BACKEND_URL + "/integrations/team-problem?team=" + encodeURIComponent(teamQuery);
+    var resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (resp.getResponseCode() === 200) {
+      var data = JSON.parse(resp.getContentText());
+      if (data && data.status === "ALLOCATED") {
+        saveAllocationsToSheet([{
+          team_id: data.team_id,
+          team_name: data.team_name,
+          leader_name: data.leader_name,
+          assigned_problem_id: data.problem_id,
+          assigned_problem_title: data.problem_title,
+          allocated_at: data.allocated_at || new Date().toISOString(),
+          sync_status: "SYNCED_CLOUDNEX"
+        }]);
+        return data;
+      }
+      if (data && data.status === "PENDING_ALLOCATION") {
+        return data;
+      }
+    }
+  } catch (err) {
+    Logger.log("Live backend lookup skipped: " + err);
+  }
+  return null;
+}
+
 function lookupTeamProblem(teamQuery) {
   if (!teamQuery) {
     return { status: "ERROR", message: "Please enter your Team ID." };
   }
 
   var clean = teamQuery.trim().toLowerCase();
-  var allocations = getAllocationsFromSheet();
+  var allocations = getAllocationsFromSheet(false);
   var matchedTeam = null;
 
   for (var i = 0; i < allocations.length; i++) {
@@ -1281,17 +1348,26 @@ function lookupTeamProblem(teamQuery) {
   }
 
   var problems = getProblemsFromSheet();
+  var assignedPid = matchedTeam ? String(matchedTeam.assigned_problem_id || "").trim() : "";
+  if (assignedPid.toUpperCase() === "UNASSIGNED") assignedPid = "";
+  var assignedTitle = matchedTeam ? String(matchedTeam.assigned_problem_title || "").trim() : "";
+  if (assignedTitle.toLowerCase() === "pending allocation") assignedTitle = "";
 
-  // Check if team exists in Allocations sheet and has an assigned problem
-  if (!matchedTeam || !matchedTeam.assigned_problem_id) {
-    // Check if team is registered in Form Responses
+  // Check if team exists locally and has an assigned problem; otherwise check live Cloudnex backend
+  if (!matchedTeam || (!assignedPid && !assignedTitle)) {
+    var liveData = fetchLiveBackendTeamProblem(teamQuery.trim());
+    if (liveData) {
+      return liveData;
+    }
+
     var registeredTeam = findTeamInFormResponses(clean);
-    if (registeredTeam) {
+    if (registeredTeam || matchedTeam) {
+      var refTeam = matchedTeam || registeredTeam;
       return {
         status: "PENDING_ALLOCATION",
-        team_id: registeredTeam.team_id,
-        team_name: registeredTeam.team_name,
-        leader_name: registeredTeam.leader_name,
+        team_id: refTeam.team_id,
+        team_name: refTeam.team_name,
+        leader_name: refTeam.leader_name,
         message: "Your team is registered! However, Race Control HQ has not yet finalized problem statement allocations. Please wait for the Chief Steward to generate allocations."
       };
     }
@@ -1302,25 +1378,29 @@ function lookupTeamProblem(teamQuery) {
     };
   }
 
-  var assignedPid = matchedTeam.assigned_problem_id;
-  var matchedProblem = null;
-
-  if (assignedPid) {
-    for (var p = 0; p < problems.length; p++) {
-      if (problems[p].problem_id.toLowerCase() === assignedPid.toLowerCase()) {
-        matchedProblem = problems[p];
-        break;
-      }
-    }
-  }
+  var matchedProblem = findMatchingProblem(problems, assignedPid, assignedTitle);
 
   if (!matchedProblem) {
+    // Check live backend first (in case admin assigned a custom/edited problem statement)
+    var liveCustom = fetchLiveBackendTeamProblem(matchedTeam.team_id || teamQuery.trim());
+    if (liveCustom && liveCustom.status === "ALLOCATED") {
+      return liveCustom;
+    }
+    // Otherwise return the assigned problem from the sheet directly
     return {
-      status: "PENDING_ALLOCATION",
+      status: "ALLOCATED",
       team_id: matchedTeam.team_id,
       team_name: matchedTeam.team_name,
       leader_name: matchedTeam.leader_name,
-      message: "Allocation is pending steward approval. Please check back shortly."
+      problem_id: assignedPid || "PS-01",
+      problem_number: 1,
+      problem_title: assignedTitle || ("Assigned Problem " + assignedPid),
+      tagline: "Synced from Race Control Allocation",
+      scenario: assignedTitle || "Refer to official problem statement briefing on Cloudnex participant portal.",
+      description: assignedTitle || "",
+      functional_requirements: [],
+      technical_constraints: [],
+      deliverables: []
     };
   }
 
