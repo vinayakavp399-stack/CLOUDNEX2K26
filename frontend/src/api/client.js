@@ -328,23 +328,10 @@ export const api = {
         method: 'DELETE'
       });
     },
-    syncGoogleScript: async (url = null) => {
-      let endpoint = '/integrations/google-script/sync';
-      if (url) endpoint += `?url=${encodeURIComponent(url)}`;
-      return request(endpoint, { method: 'POST' });
-    },
-    pullGoogleScript: async (url = null) => {
-      let endpoint = '/integrations/google-script/pull';
-      if (url) endpoint += `?url=${encodeURIComponent(url)}`;
-      return request(endpoint, { method: 'POST' });
-    },
-    getGoogleScriptUrl: async () => {
-      return request('/integrations/google-script/url');
-    },
-    updateGoogleScriptUrl: async (url) => {
-      return request('/integrations/google-script/url', {
+    uploadManualAllocations: async (allocations) => {
+      return request('/admin/allocation/upload-manual', {
         method: 'POST',
-        body: JSON.stringify({ url })
+        body: JSON.stringify({ allocations })
       });
     },
     deleteTeam: async (teamId) => {

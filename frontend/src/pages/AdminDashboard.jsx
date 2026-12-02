@@ -1490,70 +1490,216 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
     }
   };
 
-  const [syncingGoogle, setSyncingGoogle] = useState(false);
-  const [showScriptUrlModal, setShowScriptUrlModal] = useState(false);
-  const [customScriptUrl, setCustomScriptUrl] = useState('');
-  const [savingScriptUrl, setSavingScriptUrl] = useState(false);
+  const [manualAllocModalOpen, setManualAllocModalOpen] = useState(false);
+  const [manualAllocMap, setManualAllocMap] = useState({});
+  const [manualAllocText, setManualAllocText] = useState('');
+  const [uploadingManualAlloc, setUploadingManualAlloc] = useState(false);
 
-  const openScriptUrlModal = async () => {
-    try {
-      const res = await api.admin.getGoogleScriptUrl();
-      if (res && res.url) setCustomScriptUrl(res.url);
-    } catch {}
-    setShowScriptUrlModal(true);
+  const openManualAllocModal = () => {
+    const initialMap = {};
+    (teams || []).forEach((t) => {
+      if (!t.is_eliminated && t.assigned_problem_id) {
+        initialMap[t.team_id] = t.assigned_problem_id;
+      }
+    });
+    setManualAllocMap(initialMap);
+    setManualAllocText('');
+    setManualAllocModalOpen(true);
   };
 
-  const handleSaveScriptUrl = async () => {
-    try {
-      setSavingScriptUrl(true);
-      setErrorMsg('');
-      const res = await api.admin.updateGoogleScriptUrl(customScriptUrl);
-      setSuccessMsg(res.message || 'Google Apps Script URL saved successfully!');
-      setShowScriptUrlModal(false);
-    } catch (err) {
-      setErrorMsg(err.message || 'Failed to save Google Apps Script URL');
-    } finally {
-      setSavingScriptUrl(false);
+  const parseManualCsvLine = (line) => {
+    const cells = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if ((ch === ',' || ch === '\t') && !inQuotes) {
+        cells.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    cells.push(cur.trim());
+    return cells;
+  };
+
+  const handleApplyParsedManualText = (rawInput) => {
+    const raw = (rawInput ?? manualAllocText ?? '').trim();
+    if (!raw) {
+      setErrorMsg('Please select a CSV/JSON file or paste team-problem mappings first.');
+      return;
+    }
+    setErrorMsg('');
+
+    const nextMap = { ...manualAllocMap };
+    const teamLookup = {};
+    (teams || []).forEach((t) => {
+      if (t.is_eliminated) return;
+      if (t.team_id) teamLookup[String(t.team_id).trim().toLowerCase()] = t.team_id;
+      if (t.team_name) teamLookup[String(t.team_name).trim().toLowerCase()] = t.team_id;
+      if (t.email) teamLookup[String(t.email).trim().toLowerCase()] = t.team_id;
+    });
+
+    const normalizeProbId = (val) => {
+      const s = String(val || '').trim();
+      if (!s) return '';
+      const m = s.match(/PS-\d+/i);
+      if (m) {
+        const n = parseInt(m[0].replace(/[^0-9]/g, ''), 10);
+        return `PS-${String(n).padStart(2, '0')}`;
+      }
+      if (/^\d+$/.test(s)) {
+        return `PS-${String(parseInt(s, 10)).padStart(2, '0')}`;
+      }
+      const byTitle = (problemStatements || []).find(
+        (p) => (p.title || '').trim().toLowerCase() === s.toLowerCase()
+      );
+      return byTitle ? byTitle.problem_id : s;
+    };
+
+    let matched = 0;
+    if (raw.startsWith('[') || raw.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(raw);
+        const rows = Array.isArray(parsed) ? parsed : (parsed.allocations || parsed.teams || []);
+        rows.forEach((r) => {
+          const tKey = String(r.team_id || r.team_name || r.email || '').trim().toLowerCase();
+          const tid = teamLookup[tKey] || String(r.team_id || '').trim();
+          const pid = normalizeProbId(r.assigned_problem_id || r.problem_id || r.problem_title || '');
+          if (tid && pid) {
+            nextMap[tid] = pid;
+            matched++;
+          }
+        });
+      } catch {
+        setErrorMsg('Invalid JSON format in manual allocation input.');
+        return;
+      }
+    } else {
+      const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      let idxTid = 0, idxTname = -1, idxProb = 1;
+      let startIdx = 0;
+      if (lines.length > 0) {
+        const firstCells = parseManualCsvLine(lines[0]).map((c) => c.toLowerCase());
+        const foundTid = firstCells.findIndex((h) => h.includes('team id') || h === 'team_id' || h === 'teamid');
+        const foundTname = firstCells.findIndex((h) => h.includes('team name') || h === 'team_name' || h === 'team');
+        const foundProb = firstCells.findIndex((h) => h.includes('problem') || h.includes('ps'));
+        if (foundTid !== -1 || foundTname !== -1 || foundProb !== -1) {
+          idxTid = foundTid !== -1 ? foundTid : 0;
+          idxTname = foundTname;
+          idxProb = foundProb !== -1 ? foundProb : (firstCells.length - 1);
+          startIdx = 1;
+        }
+      }
+      for (let i = startIdx; i < lines.length; i++) {
+        const cells = parseManualCsvLine(lines[i]);
+        const rawTid = cells[idxTid] || '';
+        const rawTname = idxTname !== -1 ? (cells[idxTname] || '') : '';
+        const rawProb = cells[idxProb] || cells[cells.length - 1] || '';
+        const resolvedTid =
+          teamLookup[rawTid.toLowerCase()] ||
+          teamLookup[rawTname.toLowerCase()] ||
+          rawTid;
+        const pid = normalizeProbId(rawProb);
+        if (resolvedTid && pid) {
+          nextMap[resolvedTid] = pid;
+          matched++;
+        }
+      }
+    }
+
+    setManualAllocMap(nextMap);
+    if (matched > 0) {
+      setSuccessMsg(`Loaded ${matched} team-problem mappings into the preview below. Review and click Save & Apply Allocated PS.`);
+    } else {
+      setErrorMsg('Could not detect any valid Team ID + Problem ID pairs in the uploaded content.');
     }
   };
 
-  const handleGoogleFormsPull = async () => {
+  const handleManualFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const content = String(ev.target?.result || '');
+      setManualAllocText(content);
+      handleApplyParsedManualText(content);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleDownloadManualTemplate = () => {
+    const eligible = (teams || []).filter((t) => !t.is_eliminated);
+    const header = 'team_id,team_name,problem_id,problem_title';
+    const rows = eligible.map((t) => {
+      const pid = manualAllocMap[t.team_id] || t.assigned_problem_id || '';
+      const probObj = (problemStatements || []).find((p) => p.problem_id === pid);
+      const pTitle = (probObj?.title || t.assigned_problem_title || '').replace(/"/g, '""');
+      const tName = (t.team_name || '').replace(/"/g, '""');
+      return `${t.team_id},"${tName}",${pid},"${pTitle}"`;
+    });
+    const csv = [header, ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'CLOUDNEX_Manual_PS_Allocation_Template.csv';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { window.URL.revokeObjectURL(url); document.body.removeChild(a); } catch {}
+    }, 200);
+  };
+
+  const handleSaveManualAllocations = async () => {
     try {
-      setSyncingGoogle(true);
+      setUploadingManualAlloc(true);
       setErrorMsg('');
       setSuccessMsg('');
-      const res = await api.admin.pullGoogleScript();
-      if (res?.status === 'SCRIPT_ERROR' || res?.status === 'FAILED' || res?.status === 'NETWORK_ERROR') {
-        setErrorMsg(res?.message || 'Failed to sync with Google Forms backup');
-      } else if (res && res.synced_count > 0) {
-        setSuccessMsg(`Successfully restored and synced ${res.synced_count} team allocations from Google Forms backup!`);
-      } else {
-        setSuccessMsg(res?.message || 'Checked Google Forms backup. All allocations are in sync.');
+      const payload = [];
+      (teams || []).forEach((t) => {
+        if (t.is_eliminated) return;
+        const pid = (manualAllocMap[t.team_id] || '').trim();
+        if (!pid) return;
+        const probObj = (problemStatements || []).find(
+          (p) => String(p.problem_id || '').toUpperCase() === pid.toUpperCase()
+        );
+        payload.push({
+          team_id: t.team_id,
+          team_name: t.team_name,
+          problem_id: probObj ? probObj.problem_id : pid,
+          problem_number: probObj?.problem_number ?? null,
+          problem_title: probObj?.title || ''
+        });
+      });
+
+      if (payload.length === 0) {
+        setErrorMsg('Assign at least one team to a problem statement before saving.');
+        return;
+      }
+
+      const res = await api.admin.uploadManualAllocations(payload);
+      setSuccessMsg(res.message || `Uploaded manual allocations for ${payload.length} teams!`);
+      setManualAllocModalOpen(false);
+      if (typeof broadcastLocalEvent === 'function') {
+        broadcastLocalEvent('PROBLEMS_ALLOCATED', { source: 'MANUAL_UPLOAD', timestamp: new Date().toISOString() });
       }
       await loadData();
     } catch (err) {
-      setErrorMsg(err.message || 'Failed to sync with Google Forms backup');
+      setErrorMsg(err.message || 'Failed to upload manually allocated problem statements');
     } finally {
-      setSyncingGoogle(false);
+      setUploadingManualAlloc(false);
     }
   };
-
-  const lastAutoGooglePullRef = useRef(0);
-  useEffect(() => {
-    if (activeTab !== 'problems') return;
-    if (allocationStats?.is_finalized || allocationStats?.has_google_form_allocations) return;
-    const now = Date.now();
-    if (now - lastAutoGooglePullRef.current < 15000) return;
-    lastAutoGooglePullRef.current = now;
-    api.admin.pullGoogleScript()
-      .then((res) => {
-        if (res && res.synced_count > 0) {
-          setSuccessMsg(`Detected & auto-synced ${res.synced_count} Google Form allocations (webpage allocation locked).`);
-          loadData();
-        }
-      })
-      .catch(() => {});
-  }, [activeTab, allocationStats?.is_finalized, allocationStats?.has_google_form_allocations]);
 
   const [downloadingReport, setDownloadingReport] = useState(false);
   const handleDownloadAllocationReport = async () => {
@@ -3058,7 +3204,7 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                     <span>Upload Problems JSON</span>
                   </button>
 
-                  {(allocationStats?.is_finalized || allocationStats?.has_google_form_allocations) ? (
+                  {(allocationStats?.is_finalized || allocationStats?.has_manual_upload_allocations) ? (
                     <>
                       <button
                         disabled
@@ -3066,10 +3212,19 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                       >
                         <Lock className="w-4 h-4 text-emerald-400" />
                         <span>
-                          {allocationStats?.allocated_via === 'GOOGLE_FORMS' || allocationStats?.has_google_form_allocations
-                            ? 'Allocated via Google Forms (Locked)'
+                          {allocationStats?.allocated_via === 'MANUAL_UPLOAD' || allocationStats?.has_manual_upload_allocations
+                            ? 'Allocated Manually (Uploaded)'
                             : 'Allocation Finalized (Protected)'}
                         </span>
+                      </button>
+
+                      <button
+                        onClick={openManualAllocModal}
+                        title="Upload or update manually allocated problem statements"
+                        className="px-4 py-2.5 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/50 text-cyan-300 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all shadow-sm cursor-pointer"
+                      >
+                        <Upload className="w-4 h-4 text-cyan-400" />
+                        <span>Upload Allocated PS</span>
                       </button>
 
                       <button
@@ -3081,24 +3236,6 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                       >
                         <RefreshCw className="w-4 h-4" />
                         <span>Reset Allocation</span>
-                      </button>
-
-                      <button
-                        onClick={handleGoogleFormsPull}
-                        disabled={syncingGoogle}
-                        title="Restore & Sync allocations from Google Forms backup"
-                        className="px-4 py-2.5 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/50 text-cyan-300 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all shadow-sm cursor-pointer"
-                      >
-                        <Database className={`w-4 h-4 text-cyan-400 ${syncingGoogle ? 'animate-spin' : ''}`} />
-                        <span>{syncingGoogle ? 'Syncing...' : 'Sync From Google Forms'}</span>
-                      </button>
-
-                      <button
-                        onClick={openScriptUrlModal}
-                        title="Configure Google Apps Script Web App URL"
-                        className="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 transition-all cursor-pointer"
-                      >
-                        <Settings className="w-4 h-4 text-cyan-400" />
                       </button>
 
                       <button
@@ -3123,21 +3260,12 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
                       </button>
 
                       <button
-                        onClick={handleGoogleFormsPull}
-                        disabled={syncingGoogle}
-                        title="Restore & Sync allocations from Google Forms backup"
+                        onClick={openManualAllocModal}
+                        title="Upload problem statements that were allocated manually"
                         className="px-4 py-2.5 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/50 text-cyan-300 text-xs font-race font-bold uppercase tracking-wider flex items-center space-x-2 transition-all shadow-sm cursor-pointer"
                       >
-                        <Database className={`w-4 h-4 text-cyan-400 ${syncingGoogle ? 'animate-spin' : ''}`} />
-                        <span>{syncingGoogle ? 'Syncing...' : 'Sync From Google Forms'}</span>
-                      </button>
-
-                      <button
-                        onClick={openScriptUrlModal}
-                        title="Configure Google Apps Script Web App URL"
-                        className="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 transition-all cursor-pointer"
-                      >
-                        <Settings className="w-4 h-4 text-cyan-400" />
+                        <Upload className="w-4 h-4 text-cyan-400" />
+                        <span>Upload Allocated PS</span>
                       </button>
 
                       <button
@@ -6460,79 +6588,159 @@ export default function AdminDashboard({ initialTab = 'rounds', onLogout }) {
           </div>
         )}
 
-        {/* MODAL: CONFIGURE GOOGLE APPS SCRIPT URL */}
-        {showScriptUrlModal && (
+        {/* MODAL: UPLOAD MANUALLY ALLOCATED PS */}
+        {manualAllocModalOpen && (
           <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
-            <div className="racing-card max-w-xl w-full p-6 sm:p-7 rounded-2xl border border-cyan-500/50 shadow-2xl space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+            <div className="racing-card max-w-4xl w-full max-h-[90vh] flex flex-col p-6 sm:p-7 rounded-2xl border border-cyan-500/50 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
                 <div className="flex items-center space-x-3">
                   <div className="w-10 h-10 rounded-xl bg-cyan-950 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
-                    <Settings className="w-5 h-5" />
+                    <Upload className="w-5 h-5" />
                   </div>
                   <div>
                     <h4 className="font-race text-lg font-black text-white uppercase tracking-wide">
-                      GOOGLE APPS SCRIPT CONFIGURATION
+                      UPLOAD MANUALLY ALLOCATED PROBLEM STATEMENTS
                     </h4>
                     <span className="text-[10px] font-mono-code text-cyan-400 font-bold uppercase tracking-wider block">
-                      Backup Allocation &amp; Form Sync Engine
+                      Upload CSV / JSON or Assign Manually Per Team (Synced identically to Admin &amp; Participant Dashboards)
                     </span>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowScriptUrlModal(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                  onClick={() => setManualAllocModalOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="space-y-3">
-                <label className="text-xs font-mono-code text-slate-300 block font-semibold">
-                  Google Apps Script Web App URL (ends in /exec):
-                </label>
-                <div className="flex items-center space-x-2">
-                  <input
-                    type="url"
-                    value={customScriptUrl}
-                    onChange={(e) => setCustomScriptUrl(e.target.value)}
-                    placeholder="https://script.google.com/macros/s/.../exec"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono-code text-white focus:outline-none focus:border-cyan-500"
-                  />
+              <div className="overflow-y-auto space-y-4 pr-1 flex-1 min-h-0">
+                {/* File / CSV Upload + Template */}
+                <div className="p-4 rounded-xl bg-slate-900/70 border border-white/10 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-race font-bold text-slate-200 uppercase">
+                      Option 1: Upload CSV / JSON File or Paste (Team ID, Problem ID)
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleDownloadManualTemplate}
+                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 text-[11px] font-race font-bold uppercase flex items-center space-x-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download Teams CSV Template</span>
+                      </button>
+                      <label className="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-race font-bold uppercase flex items-center space-x-1.5 cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Choose CSV / JSON File</span>
+                        <input
+                          type="file"
+                          accept=".csv,.txt,.tsv,.json"
+                          onChange={handleManualFileUpload}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <textarea
+                      rows="3"
+                      value={manualAllocText}
+                      onChange={(e) => setManualAllocText(e.target.value)}
+                      placeholder={'TEAM-01, PS-03\nTEAM-02, PS-07\n(or paste CSV / JSON array with team_id and problem_id columns)'}
+                      className="flex-1 bg-slate-950 border border-white/10 rounded-xl p-2.5 text-xs text-white font-mono-code focus:outline-none focus:border-cyan-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleApplyParsedManualText()}
+                      className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 text-xs font-race font-bold uppercase self-stretch sm:self-end cursor-pointer"
+                    >
+                      Parse &amp; Fill Grid
+                    </button>
+                  </div>
                 </div>
-                <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 text-[11px] text-slate-400 font-mono-code space-y-1.5 leading-relaxed">
-                  <p>
-                    <strong className="text-cyan-300">How to update:</strong> If you clicked <em>Deploy &gt; New deployment</em> in Google Apps Script, Google generated a new URL. Paste that URL here and click Save.
-                  </p>
-                  <p>
-                    <strong className="text-emerald-300">Tip:</strong> Ensure your Apps Script project contains <span className="text-amber-300 font-bold">doGet(e)</span> from <code>google_apps_script/Code.gs</code>.
-                  </p>
+
+                {/* Interactive Registered Teams -> Problem Statement Grid */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-race font-bold text-slate-200 uppercase">
+                      Option 2: Review / Select Problem Statements by Registered Team ({(teams || []).filter((t) => !t.is_eliminated).length} Teams)
+                    </span>
+                    <span className="text-[11px] font-mono-code text-emerald-400">
+                      Assigned: {Object.values(manualAllocMap).filter(Boolean).length} teams
+                    </span>
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto rounded-xl border border-white/10 bg-slate-950/70">
+                    <table className="w-full text-left text-xs font-mono-code">
+                      <thead className="sticky top-0 bg-slate-900 border-b border-white/10 text-slate-400 uppercase font-race text-[10px]">
+                        <tr>
+                          <th className="py-2.5 px-3">Team ID</th>
+                          <th className="py-2.5 px-3">Team Name</th>
+                          <th className="py-2.5 px-3">Allocated Problem Statement</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {(teams || []).filter((t) => !t.is_eliminated).map((t) => {
+                          const currentPid = manualAllocMap[t.team_id] || '';
+                          const isCustom =
+                            currentPid &&
+                            !(problemStatements || []).some(
+                              (p) => String(p.problem_id || '').toUpperCase() === currentPid.toUpperCase()
+                            );
+                          return (
+                            <tr key={t.team_id} className="hover:bg-white/5">
+                              <td className="py-2 px-3 font-bold text-cyan-300 whitespace-nowrap">{t.team_id}</td>
+                              <td className="py-2 px-3 text-white">{t.team_name}</td>
+                              <td className="py-2 px-3">
+                                <select
+                                  value={currentPid}
+                                  onChange={(e) => setManualAllocMap((prev) => ({ ...prev, [t.team_id]: e.target.value }))}
+                                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500"
+                                >
+                                  <option value="">-- Unassigned --</option>
+                                  {isCustom && <option value={currentPid}>{currentPid}</option>}
+                                  {(problemStatements || []).map((p) => (
+                                    <option key={p.problem_id} value={p.problem_id}>
+                                      {p.problem_id} — {p.title}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
 
-              <div className="pt-3 flex space-x-3 font-race">
+              <div className="pt-3 border-t border-white/10 flex space-x-3 font-race shrink-0">
                 <button
                   type="button"
-                  onClick={() => setShowScriptUrlModal(false)}
-                  className="w-1/2 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold uppercase tracking-wider cursor-pointer"
+                  onClick={() => setManualAllocModalOpen(false)}
+                  className="w-1/3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold uppercase tracking-wider cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  disabled={savingScriptUrl || !customScriptUrl.trim()}
-                  onClick={handleSaveScriptUrl}
-                  className="w-1/2 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-cyan-950/60 cursor-pointer flex items-center justify-center space-x-1.5"
+                  disabled={uploadingManualAlloc}
+                  onClick={handleSaveManualAllocations}
+                  className="w-2/3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold uppercase tracking-wider shadow-lg shadow-emerald-950/60 cursor-pointer flex items-center justify-center space-x-2 glow-green"
                 >
-                  {savingScriptUrl ? (
+                  {uploadingManualAlloc ? (
                     <>
                       <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Saving...</span>
+                      <span>Uploading Allocations...</span>
                     </>
                   ) : (
                     <>
                       <Save className="w-3.5 h-3.5" />
-                      <span>Save &amp; Update URL</span>
+                      <span>Save &amp; Apply Allocated PS</span>
                     </>
                   )}
                 </button>

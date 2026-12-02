@@ -455,13 +455,6 @@ async def register_participant(data: RegisterParticipantRequest):
     except Exception as b_err:
         logger.warning(f"Failed to broadcast TEAM_REGISTERED: {b_err}")
 
-    # Sync newly registered team ID to Google Apps Script / Sheets in background
-    try:
-        from app.routers.integrations import push_allocations_to_google_script
-        asyncio.create_task(push_allocations_to_google_script())
-    except Exception as g_err:
-        logger.warning(f"Background Google Script registration sync error: {g_err}")
-
     return {
         "message": f"Team '{clean_team_name}' ({clean_team_id}) registered successfully!",
         "team_id": clean_team_id,

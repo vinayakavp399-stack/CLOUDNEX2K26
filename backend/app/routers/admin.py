@@ -1084,18 +1084,12 @@ async def publish_round_problems(round_number: int, current_admin: dict = Depend
             "timestamp": now_iso
         })
 
-    # Auto-sync with connected Google Form / Google Sheet
-    try:
-        from app.routers.integrations import push_allocations_to_google_script
-        asyncio.create_task(push_allocations_to_google_script())
-    except Exception as sync_err:
-        logger.warning(f"Google Sheet auto-sync trigger error: {sync_err}")
-        for r_n in [1, 2, 3]:
-            await ws_manager.broadcast("ROUND_STATUS_CHANGED", {
-                "round_number": r_n,
-                "problem_published": True,
-                "timestamp": now_iso
-            })
+    for r_n in [1, 2, 3]:
+        await ws_manager.broadcast("ROUND_STATUS_CHANGED", {
+            "round_number": r_n,
+            "problem_published": True,
+            "timestamp": now_iso
+        })
 
     return {
         "message": "Problem statements approved and published across all 3 rounds!",
@@ -1334,13 +1328,6 @@ async def create_team_admin(
     invalidate_rounds_cache()
     await ws_manager.broadcast("TEAMS_UPDATED", {"timestamp": now_iso, "team_id": clean_team_id})
 
-    # Trigger background sync to Google Sheet
-    try:
-        from app.routers.integrations import push_allocations_to_google_script
-        asyncio.create_task(push_allocations_to_google_script())
-    except Exception:
-        pass
-
     if "_id" in team_doc:
         team_doc["_id"] = str(team_doc["_id"])
     return {
@@ -1382,13 +1369,6 @@ async def delete_team_admin(
 
     invalidate_rounds_cache()
     await ws_manager.broadcast("TEAMS_UPDATED", {"timestamp": now_iso, "deleted_team_id": target_id})
-
-    # Trigger background sync to Google Sheet
-    try:
-        from app.routers.integrations import push_allocations_to_google_script
-        asyncio.create_task(push_allocations_to_google_script())
-    except Exception:
-        pass
 
     return {
         "message": f"Team '{target_id}' ({existing.get('team_name')}) has been permanently deleted.",
@@ -1858,14 +1838,14 @@ def _get_allocation_stats_sync():
 
     rounds_col = db_manager.get_collection("rounds")
     r1 = rounds_col.find_one({"round_number": 1}) or {}
-    is_published_status = bool(r1.get("problem_published", False) or allocated_count > 0)
+    is_published_status = bool(r1.get("problem_published", False))
 
-    has_google_form_allocs = any(
-        t.get("allocation_source") in ("GOOGLE_FORMS_BACKUP", "GOOGLE_FORM_AUTO")
+    has_manual_allocs = any(
+        t.get("allocation_source") == "MANUAL_UPLOAD"
         for t in eligible_teams
     )
     allocated_via = cfg.get("allocated_via") or (
-        "GOOGLE_FORMS" if has_google_form_allocs else ("WEBSITE" if cfg.get("is_finalized") else None)
+        "MANUAL_UPLOAD" if has_manual_allocs else ("WEBSITE" if cfg.get("is_finalized") else None)
     )
 
     return {
@@ -1876,9 +1856,9 @@ def _get_allocation_stats_sync():
         "unallocated_team_list": unallocated_teams,
         "max_teams_per_problem": max_cap,
         "total_capacity": total_capacity,
-        "is_finalized": cfg.get("is_finalized", False) or has_google_form_allocs,
+        "is_finalized": cfg.get("is_finalized", False) or has_manual_allocs,
         "allocated_via": allocated_via,
-        "has_google_form_allocations": has_google_form_allocs,
+        "has_manual_upload_allocations": has_manual_allocs,
         "is_automatic_enabled": cfg.get("is_automatic_enabled", True),
         "is_published": is_published_status,
         "batch_id": cfg.get("batch_id"),
@@ -1908,34 +1888,17 @@ async def allocate_problem_statements(
     cfg = config_col.find_one({"_id": "global_allocation_config"}) or config_col.find_one({}) or {}
     max_cap = cfg.get("max_teams_per_problem", 5)
 
-    # 1. Check if Google Form submissions/allocations already occurred before webpage allocation
+    # 1. Prevent overwriting manual uploaded allocations with random generation
     all_teams = teams_col.find()
-    has_google_form_allocs = any(
-        t.get("allocation_source") in ("GOOGLE_FORMS_BACKUP", "GOOGLE_FORM_AUTO")
+    has_manual_allocs = any(
+        t.get("allocation_source") == "MANUAL_UPLOAD"
         for t in all_teams if not t.get("is_eliminated")
     )
-    if cfg.get("allocated_via") == "GOOGLE_FORMS" or has_google_form_allocs:
+    if (cfg.get("allocated_via") == "MANUAL_UPLOAD" or has_manual_allocs) and not force:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Webpage allocation is locked because problem allocation already happened via Google Forms."
+            detail="Random allocation is locked because problem statements were already allocated manually. Reset allocation first if you want to regenerate randomly."
         )
-
-    if not cfg.get("is_finalized"):
-        try:
-            from app.routers.integrations import pull_allocations_from_google_script
-            pull_res = await pull_allocations_from_google_script()
-            if (pull_res or {}).get("synced_count", 0) > 0:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        f"Google Form submissions were received prior to webpage allocation. "
-                        f"Auto-synced {pull_res['synced_count']} allocations from Google Forms; webpage random allocation is now locked."
-                    )
-                )
-        except HTTPException:
-            raise
-        except Exception as gf_err:
-            logger.warning(f"Pre-allocation Google Forms check skipped: {gf_err}")
 
     # 2. Idempotency Check:
     # If already finalized and force is not set, safely return existing state
@@ -2049,21 +2012,16 @@ async def allocate_problem_statements(
             }}
         )
 
-    # Update config & auto-publish to registered teams without separate approval step
+    # Update config
     config_col.update_one(
         {"_id": "global_allocation_config"},
         {"$set": {
             "is_finalized": True,
-            "allocated_via": "WEBSITE",
             "batch_id": batch_id,
             "last_allocated_at": now_iso,
             "updated_at": now_iso
         }}
     )
-    problems_col.update_many({}, {"$set": {"is_published": True, "updated_at": now_iso}})
-    rounds_col = db_manager.get_collection("rounds")
-    for r_n in [1, 2, 3]:
-        rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": True, "updated_at": now_iso}})
 
     # 7. Audit Log
     audit_col.insert_one({
@@ -2094,19 +2052,226 @@ async def allocate_problem_statements(
             "timestamp": now_iso
         })
 
-    # Auto-sync with connected Google Form / Google Sheet
-    try:
-        from app.routers.integrations import push_allocations_to_google_script
-        asyncio.create_task(push_allocations_to_google_script())
-    except Exception as sync_err:
-        logger.warning(f"Google Sheet auto-sync trigger error: {sync_err}")
-
     return {
         "message": f"Successfully generated balanced random allocation for {num_teams} teams across {num_problems} problem statements!",
         "batch_id": batch_id,
         "teams_allocated": num_teams,
         "problems_count": num_problems,
         "is_finalized": True,
+        "timestamp": now_iso
+    }
+
+
+class ManualAllocationItem(BaseModel):
+    team_id: Optional[str] = ""
+    team_name: Optional[str] = ""
+    problem_id: Optional[str] = ""
+    problem_number: Optional[int] = None
+    problem_title: Optional[str] = ""
+
+
+class ManualAllocationUploadPayload(BaseModel):
+    allocations: List[ManualAllocationItem]
+
+
+@router.post("/allocation/upload-manual")
+async def upload_manual_allocations(
+    payload: ManualAllocationUploadPayload,
+    current_admin: dict = Depends(get_current_admin)
+):
+    """
+    Uploads manually allocated problem statements for registered teams so that both
+    Admin Dashboard and Participant Dashboard show identical problem statements.
+    """
+    if not payload.allocations:
+        raise HTTPException(status_code=400, detail="No team problem allocations provided.")
+
+    purge_test_grid_teams()
+    teams_col = db_manager.get_collection("teams")
+    problems_col = db_manager.get_collection("problem_statements")
+    config_col = db_manager.get_collection("allocation_config")
+    allocations_col = db_manager.get_collection("allocations")
+    audit_col = db_manager.get_collection("audit_logs")
+
+    all_problems = list(problems_col.find({"round_number": 1})) or list(problems_col.find({}))
+    now_iso = datetime.utcnow().isoformat()
+    batch_id = f"manual-{str(uuid.uuid4())[:8]}"
+
+    updated_count = 0
+    unmatched_teams = []
+
+    for item in payload.allocations:
+        tid_raw = (item.team_id or "").strip()
+        tname_raw = (item.team_name or "").strip()
+        pid_raw = (item.problem_id or "").strip()
+        ptitle_raw = (item.problem_title or "").strip()
+        pnum_raw = item.problem_number
+
+        if not tid_raw and not tname_raw:
+            continue
+
+        # Handle combined strings like "PS-03: Title" or "PS-03 - Title"
+        if not pid_raw and ptitle_raw:
+            m_id = re.match(r"^(PS-\d+)\s*[:\-–]\s*(.+)$", ptitle_raw, re.IGNORECASE)
+            if m_id:
+                pid_raw = m_id.group(1).upper()
+                ptitle_raw = m_id.group(2).strip()
+        elif pid_raw:
+            m_id = re.match(r"^(PS-\d+)\s*[:\-–]\s*(.+)$", pid_raw, re.IGNORECASE)
+            if m_id:
+                pid_raw = m_id.group(1).upper()
+                if not ptitle_raw:
+                    ptitle_raw = m_id.group(2).strip()
+
+        if not pid_raw and pnum_raw is None and not ptitle_raw:
+            continue
+
+        team_doc = None
+        if tid_raw:
+            team_doc = teams_col.find_one({"team_id": {"$regex": f"^{re.escape(tid_raw)}$", "$options": "i"}})
+        if not team_doc and tname_raw:
+            team_doc = teams_col.find_one({"team_name": {"$regex": f"^{re.escape(tname_raw)}$", "$options": "i"}})
+
+        if not team_doc or team_doc.get("is_eliminated"):
+            unmatched_teams.append(tid_raw or tname_raw)
+            continue
+
+        parsed_num = pnum_raw
+        if parsed_num is None and pid_raw:
+            m_num = re.search(r"(\d+)", pid_raw)
+            if m_num:
+                try:
+                    parsed_num = int(m_num.group(1))
+                except Exception:
+                    parsed_num = None
+
+        problem_doc = None
+        if pid_raw:
+            norm_candidates = {pid_raw.upper()}
+            if parsed_num is not None:
+                norm_candidates.add(f"PS-{int(parsed_num):02d}")
+            problem_doc = next(
+                (p for p in all_problems if str(p.get("problem_id") or "").strip().upper() in norm_candidates),
+                None
+            )
+        if not problem_doc and parsed_num is not None:
+            problem_doc = next(
+                (p for p in all_problems if p.get("problem_number") is not None and int(p.get("problem_number")) == int(parsed_num)),
+                None
+            )
+        if not problem_doc and ptitle_raw:
+            low_t = ptitle_raw.lower()
+            problem_doc = next(
+                (p for p in all_problems if str(p.get("title") or "").strip().lower() == low_t),
+                None
+            )
+
+        # If admin uploaded a custom title/ID not yet in problem_statements, persist it so both dashboards show identical specs
+        if not problem_doc:
+            next_num = parsed_num if parsed_num is not None else (
+                max([int(p.get("problem_number") or 0) for p in all_problems], default=0) + 1
+            )
+            p_id_new = pid_raw.upper() if pid_raw else f"PS-{next_num:02d}"
+            p_title_new = ptitle_raw or f"Problem {p_id_new}"
+            problem_doc = {
+                "round_number": 1,
+                "problem_id": p_id_new,
+                "problem_number": next_num,
+                "title": p_title_new,
+                "tagline": "Manually Allocated Problem Statement",
+                "scenario": ptitle_raw or f"Allocated problem statement {p_id_new}.",
+                "description": ptitle_raw or f"Allocated problem statement {p_id_new}.",
+                "functional_requirements": [],
+                "technical_constraints": [],
+                "deliverables": [],
+                "max_capacity": 10,
+                "is_published": False,
+                "updated_at": now_iso,
+            }
+            problems_col.update_one(
+                {"problem_id": p_id_new, "round_number": 1},
+                {"$set": problem_doc},
+                upsert=True
+            )
+            all_problems.append(problem_doc)
+
+        final_pid = problem_doc.get("problem_id") or pid_raw
+        final_pnum = problem_doc.get("problem_number") or parsed_num
+        final_ptitle = problem_doc.get("title") or ptitle_raw
+        actual_tid = team_doc.get("team_id")
+
+        teams_col.update_one(
+            {"_id": team_doc["_id"]},
+            {"$set": {
+                "assigned_problem_id": final_pid,
+                "assigned_problem_number": final_pnum,
+                "assigned_problem_title": final_ptitle,
+                "allocation_batch_id": batch_id,
+                "allocation_source": "MANUAL_UPLOAD",
+                "allocated_at": now_iso
+            }}
+        )
+        allocations_col.update_one(
+            {"team_id": actual_tid},
+            {"$set": {
+                "allocation_id": str(uuid.uuid4()),
+                "batch_id": batch_id,
+                "team_id": actual_tid,
+                "team_name": team_doc.get("team_name"),
+                "institution": team_doc.get("institution", ""),
+                "problem_id": final_pid,
+                "problem_number": final_pnum,
+                "problem_title": final_ptitle,
+                "allocated_at": now_iso,
+                "allocated_by": current_admin["username"]
+            }},
+            upsert=True
+        )
+        updated_count += 1
+
+    if updated_count == 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "No valid registered team allocations were matched. "
+                + (f"Unmatched IDs: {', '.join(unmatched_teams[:10])}" if unmatched_teams else "Verify Team ID and Problem ID values.")
+            )
+        )
+
+    config_col.update_one(
+        {"_id": "global_allocation_config"},
+        {"$set": {
+            "is_finalized": True,
+            "allocated_via": "MANUAL_UPLOAD",
+            "batch_id": batch_id,
+            "last_allocated_at": now_iso,
+            "updated_at": now_iso
+        }},
+        upsert=True
+    )
+
+    audit_col.insert_one({
+        "action": "MANUAL_PROBLEM_ALLOCATION_UPLOADED",
+        "actor": current_admin["username"],
+        "details": {"batch_id": batch_id, "updated_count": updated_count, "unmatched_count": len(unmatched_teams)},
+        "timestamp": now_iso
+    })
+
+    invalidate_rounds_cache()
+    await ws_manager.broadcast("PROBLEMS_ALLOCATED", {
+        "batch_id": batch_id,
+        "source": "MANUAL_UPLOAD",
+        "teams_count": updated_count,
+        "timestamp": now_iso
+    })
+
+    return {
+        "message": f"Successfully uploaded & applied manual problem allocations for {updated_count} teams!",
+        "updated_count": updated_count,
+        "unmatched_teams": unmatched_teams,
+        "batch_id": batch_id,
+        "is_finalized": True,
+        "allocated_via": "MANUAL_UPLOAD",
         "timestamp": now_iso
     }
 
@@ -2571,13 +2736,6 @@ async def create_or_bulk_upload_problems(
             "timestamp": now_iso
         })
 
-    # Auto-push updated problem statements to Google Apps Script / Google Form backup
-    try:
-        from app.routers.integrations import push_problem_statements_to_google_script
-        asyncio.create_task(push_problem_statements_to_google_script())
-    except Exception as sync_err:
-        logger.warning(f"Google Script problem sync error: {sync_err}")
-
     return {"message": f"Successfully saved {len(created)} problem statements.", "problems": created}
 
 
@@ -2641,13 +2799,6 @@ async def update_problem_statement(
             "round_number": int(doc_copy.get("round_number", 1)),
             "timestamp": now_iso
         })
-
-    # Auto-push updated problem statements to Google Apps Script / Google Form backup
-    try:
-        from app.routers.integrations import push_problem_statements_to_google_script
-        asyncio.create_task(push_problem_statements_to_google_script())
-    except Exception as sync_err:
-        logger.warning(f"Google Script problem sync error: {sync_err}")
 
     return updated_doc
 
