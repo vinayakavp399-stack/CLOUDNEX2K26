@@ -998,9 +998,9 @@ function getAllocationsFromSheet(skipFormAutoAllocate) {
     var headers = fData[0];
     var colTid = -1, colTname = -1, colLeader = -1, colEmail = -1, colProb = -1;
     for (var c = 0; c < headers.length; c++) {
-      var h = String(headers[c] || "").toLowerCase().trim();
-      if (colTid === -1 && (h.indexOf("team id") !== -1 || h.indexOf("team code") !== -1 || h === "teamid" || h === "team_id" || h === "id")) colTid = c;
-      else if (colTname === -1 && (h.indexOf("team name") !== -1 || h.indexOf("team") !== -1)) colTname = c;
+      var h = String(headers[c] || "").toLowerCase();
+      if (colTid === -1 && (h.indexOf("team id") !== -1 || h === "teamid" || h === "team_id")) colTid = c;
+      else if (colTname === -1 && (h.indexOf("team name") !== -1 || h === "team")) colTname = c;
       else if (colLeader === -1 && (h.indexOf("leader") !== -1 || h.indexOf("name") !== -1)) colLeader = c;
       else if (colEmail === -1 && h.indexOf("email") !== -1) colEmail = c;
       if (colProb === -1 && (h.indexOf("problem") !== -1 || h.indexOf("statement") !== -1)) colProb = c;
@@ -1182,11 +1182,11 @@ function onFormSubmit(e) {
 
     var teamId = "", teamName = "", leaderEmail = "", explicitProb = "";
     for (var c = 0; c < headers.length; c++) {
-      var h = String(headers[c] || "").toLowerCase().trim();
+      var h = String(headers[c] || "").toLowerCase();
       var v = String(values[c] || "").trim();
       if (!v) continue;
-      if (!teamId && (h.indexOf("team id") !== -1 || h.indexOf("team code") !== -1 || h === "teamid" || h === "team_id" || h === "id")) teamId = v;
-      else if (!teamName && (h.indexOf("team name") !== -1 || h.indexOf("team") !== -1)) teamName = v;
+      if (!teamId && (h.indexOf("team id") !== -1 || h === "teamid" || h === "team_id")) teamId = v;
+      else if (!teamName && (h.indexOf("team name") !== -1 || h === "team")) teamName = v;
       else if (!leaderEmail && h.indexOf("email") !== -1) leaderEmail = v;
       if (!explicitProb && (h.indexOf("problem") !== -1 || h.indexOf("statement") !== -1)) explicitProb = v;
     }
@@ -1311,13 +1311,16 @@ function fetchLiveBackendTeamProblem(teamQuery) {
           assigned_problem_id: data.problem_id,
           assigned_problem_title: data.problem_title,
           allocated_at: data.allocated_at || new Date().toISOString(),
-          sync_status: "SYNCED_CLOUDNEX"
+          sync_status: "GOOGLE_FORM_AUTO"
         }]);
         return data;
       }
-      if (data && data.status === "PENDING_ALLOCATION") {
-        return data;
-      }
+    } else if (resp.getResponseCode() === 404) {
+      return {
+        status: "NOT_FOUND",
+        query: teamQuery,
+        message: "Team '" + teamQuery + "' is not registered on the CLOUDNEX webpage. Only registered teams are eligible for problem allocation."
+      };
     }
   } catch (err) {
     Logger.log("Live backend lookup skipped: " + err);
@@ -1353,40 +1356,62 @@ function lookupTeamProblem(teamQuery) {
   var assignedTitle = matchedTeam ? String(matchedTeam.assigned_problem_title || "").trim() : "";
   if (assignedTitle.toLowerCase() === "pending allocation") assignedTitle = "";
 
-  // Check if team exists locally and has an assigned problem; otherwise check live Cloudnex backend
+  // If not yet allocated locally, auto-allocate via Cloudnex backend immediately for registered teams (no admin approval required)
   if (!matchedTeam || (!assignedPid && !assignedTitle)) {
     var liveData = fetchLiveBackendTeamProblem(teamQuery.trim());
-    if (liveData) {
+    if (liveData && (liveData.status === "ALLOCATED" || liveData.status === "NOT_FOUND")) {
       return liveData;
     }
 
-    var registeredTeam = findTeamInFormResponses(clean);
-    if (registeredTeam || matchedTeam) {
-      var refTeam = matchedTeam || registeredTeam;
-      return {
-        status: "PENDING_ALLOCATION",
-        team_id: refTeam.team_id,
-        team_name: refTeam.team_name,
-        leader_name: refTeam.leader_name,
-        message: "Your team is registered! However, Race Control HQ has not yet finalized problem statement allocations. Please wait for the Chief Steward to generate allocations."
-      };
+    // Fallback if backend is unreachable: check local RegisteredTeams/Allocations and auto-allocate locally for registered teams only
+    var regMap = getRegisteredTeamsMap(false);
+    var regTeam = regMap[clean] || matchedTeam;
+    if (regTeam) {
+      var picked = pickBalancedProblemForTeam(problems, allocations);
+      if (picked) {
+        var nowIso = new Date().toISOString();
+        saveAllocationsToSheet([{
+          team_id: regTeam.team_id,
+          team_name: regTeam.team_name,
+          leader_name: regTeam.leader_name,
+          leader_email: regTeam.leader_email || "",
+          assigned_problem_id: picked.problem_id,
+          assigned_problem_title: picked.title,
+          allocated_at: nowIso,
+          sync_status: "GOOGLE_FORM_AUTO"
+        }]);
+        return {
+          status: "ALLOCATED",
+          team_id: regTeam.team_id,
+          team_name: regTeam.team_name,
+          leader_name: regTeam.leader_name,
+          problem_id: picked.problem_id,
+          problem_number: picked.problem_number,
+          problem_title: picked.title,
+          tagline: picked.tagline || "",
+          scenario: picked.scenario || "",
+          description: picked.description || "",
+          functional_requirements: picked.functional_requirements || [],
+          technical_constraints: picked.technical_constraints || [],
+          deliverables: picked.deliverables || []
+        };
+      }
     }
+
     return {
       status: "NOT_FOUND",
       query: teamQuery,
-      message: "Team '" + teamQuery + "' not found in registered grid. Please verify your Team ID or check with Race Control."
+      message: "Team '" + teamQuery + "' is not registered on the CLOUDNEX webpage. Please register on the portal first."
     };
   }
 
   var matchedProblem = findMatchingProblem(problems, assignedPid, assignedTitle);
 
   if (!matchedProblem) {
-    // Check live backend first (in case admin assigned a custom/edited problem statement)
     var liveCustom = fetchLiveBackendTeamProblem(matchedTeam.team_id || teamQuery.trim());
     if (liveCustom && liveCustom.status === "ALLOCATED") {
       return liveCustom;
     }
-    // Otherwise return the assigned problem from the sheet directly
     return {
       status: "ALLOCATED",
       team_id: matchedTeam.team_id,

@@ -30,33 +30,34 @@ async def get_team_problem(
 ):
     """
     Public lookup endpoint for Google Apps Script & Google Forms.
-    Given a Team ID, Team Name, or Leader Name, returns their exact assigned problem statement.
-    Guarantees 100% consistency across Cloudnex and Google Form.
+    Given a registered Team ID, Team Name, or Leader Name, returns their assigned problem statement.
+    If no problem is allocated yet, auto-allocates a balanced problem statement immediately
+    for registered teams without requiring admin approval, locks webpage allocation to Google Forms,
+    and reveals it across Google Form, Participant Dashboard, and Admin Dashboard.
     """
     teams_col = db_manager.get_collection("teams")
     problems_col = db_manager.get_collection("problem_statements")
+    allocations_col = db_manager.get_collection("allocations")
+    config_col = db_manager.get_collection("allocation_config")
+    rounds_col = db_manager.get_collection("rounds")
 
     query_str = team.strip()
+    escaped_q = re.escape(query_str)
     # Case-insensitive search on team_id, team_name, or leader_name
     team_doc = teams_col.find_one({
         "$or": [
-            {"team_id": {"$regex": f"^{query_str}$", "$options": "i"}},
-            {"team_name": {"$regex": f"^{query_str}$", "$options": "i"}},
-            {"leader_name": {"$regex": f"^{query_str}$", "$options": "i"}},
-            {"username": {"$regex": f"^{query_str}$", "$options": "i"}}
+            {"team_id": {"$regex": f"^{escaped_q}$", "$options": "i"}},
+            {"team_name": {"$regex": f"^{escaped_q}$", "$options": "i"}},
+            {"leader_name": {"$regex": f"^{escaped_q}$", "$options": "i"}},
+            {"email": {"$regex": f"^{escaped_q}$", "$options": "i"}},
+            {"username": {"$regex": f"^{escaped_q}$", "$options": "i"}}
         ]
     })
 
-    if not team_doc:
+    if not team_doc or team_doc.get("is_eliminated"):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Team '{team}' not found on the CLOUDNEX championship grid."
-        )
-
-    if team_doc.get("is_eliminated"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Team '{team}' is eliminated from active problem allocation."
+            detail=f"Team '{team}' is not registered on the CLOUDNEX webpage."
         )
 
     assigned_pid = str(team_doc.get("assigned_problem_id") or "").strip()
@@ -64,43 +65,57 @@ async def get_team_problem(
         assigned_pid = ""
     assigned_pnum = team_doc.get("assigned_problem_number")
 
-    all_problems = list(problems_col.find())
     problem_doc = None
     if assigned_pid:
-        problem_doc = next(
-            (p for p in all_problems if str(p.get("problem_id") or "").strip().upper() == assigned_pid.upper()),
-            None
-        )
+        problem_doc = problems_col.find_one({"problem_id": {"$regex": f"^{re.escape(assigned_pid)}$", "$options": "i"}})
     elif assigned_pnum:
-        try:
-            problem_doc = next(
-                (p for p in all_problems if p.get("problem_number") is not None and int(p.get("problem_number")) == int(assigned_pnum)),
-                None
-            )
-        except Exception:
-            problem_doc = None
+        problem_doc = problems_col.find_one({"problem_number": assigned_pnum})
 
-    # Auto-allocate via Google Form / Apps Script portal if registered team has no assignment yet
     if not problem_doc:
         now_iso = datetime.utcnow().isoformat()
-        problem_doc = _pick_balanced_problem(all_problems, teams_col)
+        all_problems = list(problems_col.find())
+        if assigned_pid or assigned_pnum or team_doc.get("assigned_problem_title"):
+            problem_doc = _resolve_or_create_problem_for_sync(
+                problems_col,
+                all_problems,
+                {},
+                assigned_pid,
+                assigned_pnum,
+                str(team_doc.get("assigned_problem_title") or ""),
+                now_iso,
+            )
+        else:
+            problem_doc = _pick_balanced_problem(all_problems, teams_col)
+
         if not problem_doc:
-            return {
-                "status": "PENDING_ALLOCATION",
-                "team_id": team_doc.get("team_id"),
-                "team_name": team_doc.get("team_name"),
-                "leader_name": team_doc.get("leader_name"),
-                "message": "No problem statements are seeded on the server yet."
-            }
-        allocations_col = db_manager.get_collection("allocations")
-        config_col = db_manager.get_collection("allocation_config")
-        rounds_col = db_manager.get_collection("rounds")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="No problem statements configured in database."
+            )
+
         _assign_problem_to_registered_team(
-            team_doc, problem_doc, teams_col, allocations_col, now_iso, "GOOGLE_FORM_AUTO"
+            team_doc,
+            problem_doc,
+            teams_col,
+            allocations_col,
+            now_iso,
+            "GOOGLE_FORM_AUTO",
         )
         await _finalize_google_form_sync_state(
             problems_col, rounds_col, config_col, 1, "GOOGLE_FORM_AUTO", now_iso
         )
+        try:
+            asyncio.create_task(push_allocations_to_google_script())
+        except Exception:
+            pass
+    else:
+        # Ensure already-assigned problem is visible on participant portal without waiting for admin approval
+        if not problem_doc.get("is_published"):
+            now_iso = datetime.utcnow().isoformat()
+            problems_col.update_one({"problem_id": problem_doc.get("problem_id")}, {"$set": {"is_published": True, "updated_at": now_iso}})
+            for r_n in [1, 2, 3]:
+                rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": True, "updated_at": now_iso}})
+            invalidate_rounds_cache()
 
     return {
         "status": "ALLOCATED",
