@@ -30,34 +30,36 @@ async def get_team_problem(
 ):
     """
     Public lookup endpoint for Google Apps Script & Google Forms.
-    Given a registered Team ID, Team Name, or Leader Name, returns their assigned problem statement.
-    If no problem is allocated yet, auto-allocates a balanced problem statement immediately
-    for registered teams without requiring admin approval, locks webpage allocation to Google Forms,
-    and reveals it across Google Form, Participant Dashboard, and Admin Dashboard.
+    Given a Team ID, Team Name, or Leader Name, returns their exact assigned problem statement.
+    Guarantees 100% consistency across Cloudnex and Google Form.
     """
     teams_col = db_manager.get_collection("teams")
     problems_col = db_manager.get_collection("problem_statements")
     allocations_col = db_manager.get_collection("allocations")
     config_col = db_manager.get_collection("allocation_config")
-    rounds_col = db_manager.get_collection("rounds")
 
     query_str = team.strip()
-    escaped_q = re.escape(query_str)
-    # Case-insensitive search on team_id, team_name, or leader_name
-    team_doc = teams_col.find_one({
-        "$or": [
-            {"team_id": {"$regex": f"^{escaped_q}$", "$options": "i"}},
-            {"team_name": {"$regex": f"^{escaped_q}$", "$options": "i"}},
-            {"leader_name": {"$regex": f"^{escaped_q}$", "$options": "i"}},
-            {"email": {"$regex": f"^{escaped_q}$", "$options": "i"}},
-            {"username": {"$regex": f"^{escaped_q}$", "$options": "i"}}
-        ]
-    })
+    team_doc = _find_registered_team(
+        teams_col,
+        team_id=query_str,
+        team_name=query_str,
+        leader_email=query_str,
+    )
+    if not team_doc:
+        # Also allow lookup by leader_name or username for registered non-eliminated teams
+        team_doc = teams_col.find_one({
+            "$or": [
+                {"leader_name": {"$regex": f"^{re.escape(query_str)}$", "$options": "i"}},
+                {"username": {"$regex": f"^{re.escape(query_str)}$", "$options": "i"}}
+            ]
+        })
+        if team_doc and team_doc.get("is_eliminated"):
+            team_doc = None
 
-    if not team_doc or team_doc.get("is_eliminated"):
+    if not team_doc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Team '{team}' is not registered on the CLOUDNEX webpage."
+            detail=f"Team '{team}' not found on the CLOUDNEX championship grid."
         )
 
     assigned_pid = str(team_doc.get("assigned_problem_id") or "").strip()
@@ -71,51 +73,58 @@ async def get_team_problem(
     elif assigned_pnum:
         problem_doc = problems_col.find_one({"problem_number": assigned_pnum})
 
+    # Google Form / Portal does NOT require website admin approval:
+    # For registered teams without an assignment yet, auto-allocate a balanced PS immediately!
     if not problem_doc:
-        now_iso = datetime.utcnow().isoformat()
         all_problems = list(problems_col.find())
         if assigned_pid or assigned_pnum or team_doc.get("assigned_problem_title"):
+            now_iso = datetime.utcnow().isoformat()
             problem_doc = _resolve_or_create_problem_for_sync(
                 problems_col,
                 all_problems,
                 {},
                 assigned_pid,
                 assigned_pnum,
-                str(team_doc.get("assigned_problem_title") or ""),
+                str(team_doc.get("assigned_problem_title") or "").strip(),
                 now_iso,
             )
         else:
             problem_doc = _pick_balanced_problem(all_problems, teams_col)
+            if problem_doc:
+                now_iso = datetime.utcnow().isoformat()
+                _assign_problem_to_registered_team(
+                    team_doc,
+                    problem_doc,
+                    teams_col,
+                    allocations_col,
+                    now_iso,
+                    "GOOGLE_FORM_AUTO",
+                )
+                config_col.update_one(
+                    {"_id": "global_allocation_config"},
+                    {"$set": {
+                        "is_finalized": True,
+                        "allocated_via": "GOOGLE_FORMS",
+                        "last_allocated_at": now_iso,
+                        "updated_at": now_iso
+                    }},
+                    upsert=True
+                )
+                invalidate_rounds_cache()
+                await ws_manager.broadcast("PROBLEMS_ALLOCATED", {
+                    "source": "GOOGLE_FORM_AUTO",
+                    "synced_count": 1,
+                    "timestamp": now_iso
+                })
 
-        if not problem_doc:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="No problem statements configured in database."
-            )
-
-        _assign_problem_to_registered_team(
-            team_doc,
-            problem_doc,
-            teams_col,
-            allocations_col,
-            now_iso,
-            "GOOGLE_FORM_AUTO",
-        )
-        await _finalize_google_form_sync_state(
-            problems_col, rounds_col, config_col, 1, "GOOGLE_FORM_AUTO", now_iso
-        )
-        try:
-            asyncio.create_task(push_allocations_to_google_script())
-        except Exception:
-            pass
-    else:
-        # Ensure already-assigned problem is visible on participant portal without waiting for admin approval
-        if not problem_doc.get("is_published"):
-            now_iso = datetime.utcnow().isoformat()
-            problems_col.update_one({"problem_id": problem_doc.get("problem_id")}, {"$set": {"is_published": True, "updated_at": now_iso}})
-            for r_n in [1, 2, 3]:
-                rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": True, "updated_at": now_iso}})
-            invalidate_rounds_cache()
+    if not problem_doc:
+        return {
+            "status": "PENDING_ALLOCATION",
+            "team_id": team_doc.get("team_id"),
+            "team_name": team_doc.get("team_name"),
+            "leader_name": team_doc.get("leader_name"),
+            "message": "No problem statements are configured yet."
+        }
 
     return {
         "status": "ALLOCATED",
@@ -126,8 +135,8 @@ async def get_team_problem(
         "problem_id": problem_doc.get("problem_id"),
         "problem_number": problem_doc.get("problem_number"),
         "problem_title": problem_doc.get("title"),
-        "tagline": problem_doc.get("tagline", ""),
         "problem_tagline": problem_doc.get("tagline", ""),
+        "tagline": problem_doc.get("tagline", ""),
         "scenario": problem_doc.get("scenario", ""),
         "description": problem_doc.get("description", ""),
         "functional_requirements": problem_doc.get("functional_requirements", []),
@@ -179,6 +188,32 @@ async def get_all_allocations_for_sheets():
         "count": len(rows),
         "teams": rows
     }
+
+
+@router.get("/problems-list")
+async def get_all_problems_for_sheets():
+    """Returns all Round 1 problem statements for Google Apps Script / Sheets sync."""
+    problems_col = db_manager.get_collection("problem_statements")
+    all_problems = sorted(
+        list(problems_col.find({"round_number": 1})) or list(problems_col.find({})),
+        key=lambda p: int(p.get("problem_number") or 0)
+    )
+    problems = [
+        {
+            "problem_id": p.get("problem_id") or f"PS-{int(p.get('problem_number') or 0):02d}",
+            "problem_number": p.get("problem_number") or 1,
+            "title": p.get("title") or "",
+            "tagline": p.get("tagline") or "",
+            "scenario": p.get("scenario") or "",
+            "description": p.get("description") or "",
+            "functional_requirements": p.get("functional_requirements") or [],
+            "technical_constraints": p.get("technical_constraints") or [],
+            "deliverables": p.get("deliverables") or [],
+            "updated_at": p.get("updated_at") or "",
+        }
+        for p in all_problems
+    ]
+    return {"status": "SUCCESS", "count": len(problems), "problems": problems}
 
 
 import urllib.request
@@ -476,7 +511,7 @@ def _resolve_or_create_problem_for_sync(problems_col, all_problems, item, prob_i
             "technical_constraints": item.get("technical_constraints") or [],
             "deliverables": item.get("deliverables") or [],
             "max_capacity": 10,
-            "is_published": True,
+            "is_published": False,
             "updated_at": now_iso,
         }
         problems_col.update_one(
@@ -529,10 +564,7 @@ def _assign_problem_to_registered_team(
 
 
 async def _finalize_google_form_sync_state(problems_col, rounds_col, config_col, synced_count: int, source: str, now_iso: str):
-    """Locks webpage allocation to GOOGLE_FORMS, publishes problems, invalidates cache, and broadcasts."""
-    problems_col.update_many({}, {"$set": {"is_published": True, "updated_at": now_iso}})
-    for r_n in [1, 2, 3]:
-        rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": True, "updated_at": now_iso}})
+    """Locks webpage allocation to GOOGLE_FORMS, invalidates cache, and notifies Admin (keeps website PS hidden until admin approves)."""
     config_col.update_one(
         {"_id": "global_allocation_config"},
         {"$set": {
@@ -550,12 +582,6 @@ async def _finalize_google_form_sync_state(problems_col, rounds_col, config_col,
         "synced_count": synced_count,
         "timestamp": now_iso
     })
-    for r_n in [1, 2, 3]:
-        await ws_manager.broadcast("PROBLEM_PUBLISHED", {
-            "round_number": r_n,
-            "problem_published": True,
-            "timestamp": now_iso
-        })
 
 
 class GoogleFormAllocateRequest(BaseModel):

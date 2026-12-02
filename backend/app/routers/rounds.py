@@ -252,14 +252,12 @@ async def get_all_rounds(current_user: Optional[dict] = Depends(get_current_user
             # Admin sees problem statement for review
             r_dict["problem_statement"] = problem_doc
         else:
-            # Participant visibility enforcement: once published before Round 1, all 3 rounds share the same problem statement
+            # Participant visibility enforcement: website requires Admin approval/publication (or LIVE round)
             is_released = bool(
                 r1_ref.get("problem_published", False) or
                 r1_ref.get("status") == RoundState.LIVE or
                 r.get("problem_published", False) or
-                r.get("status") == RoundState.LIVE or
-                (problem_doc and problem_doc.get("is_published", False)) or
-                (team and team.get("allocation_source") in ("GOOGLE_FORMS_BACKUP", "GOOGLE_FORM_AUTO"))
+                r.get("status") == RoundState.LIVE
             )
 
             can_see_problem = bool(is_released and problem_doc)
@@ -376,8 +374,7 @@ async def get_round_detail(round_number: int, current_user: Optional[dict] = Dep
             r1_doc.get("problem_published", False) or
             r1_doc.get("status") == RoundState.LIVE or
             r.get("problem_published", False) or
-            r.get("status") == RoundState.LIVE or
-            (problem_doc and problem_doc.get("is_published", False))
+            r.get("status") == RoundState.LIVE
         )
         can_see = bool(is_released and problem_doc)
         if can_see:
