@@ -43,10 +43,13 @@ def _resolve_team_problem(all_problems: list, team: Optional[dict], r_num: int) 
     assigned_pnum = team.get("assigned_problem_number") if team else None
     problem_doc = None
     if assigned_pid:
+        target_pid = str(assigned_pid).strip().upper()
+        if target_pid == "UNASSIGNED":
+            return None
         problem_doc = next(
-            (p for p in all_problems if p.get("problem_id") == assigned_pid and int(p.get("round_number", 1)) == 1),
+            (p for p in all_problems if str(p.get("problem_id") or "").strip().upper() == target_pid and int(p.get("round_number", 1)) == 1),
             None
-        ) or next((p for p in all_problems if p.get("problem_id") == assigned_pid), None)
+        ) or next((p for p in all_problems if str(p.get("problem_id") or "").strip().upper() == target_pid), None)
     if not problem_doc and assigned_pnum:
         problem_doc = next(
             (p for p in all_problems if p.get("problem_number") == assigned_pnum and int(p.get("round_number", 1)) == 1),
@@ -252,24 +255,17 @@ async def get_all_rounds(current_user: Optional[dict] = Depends(get_current_user
             # Admin sees problem statement for review
             r_dict["problem_statement"] = problem_doc
         else:
-            # Participant visibility enforcement: once published before Round 1, all 3 rounds share the same problem statement
-            is_released = bool(
-                r1_ref.get("problem_published", False) or
-                r1_ref.get("status") == RoundState.LIVE or
-                r.get("problem_published", False) or
-                r.get("status") == RoundState.LIVE or
-                (problem_doc and problem_doc.get("is_published", False))
-            )
-
-            can_see_problem = bool(is_released and problem_doc)
+            # Allocated problem statements are immediately visible to active registered teams without admin approval
+            can_see_problem = bool(problem_doc and not (team and team.get("is_eliminated")))
             if can_see_problem:
                 r_dict["allocation_status"] = "RELEASED"
+                r_dict["problem_published"] = True
                 r_dict["problem_statement"] = _serialize_problem_statement(problem_doc, r_num)
             else:
                 r_dict["allocation_status"] = "NOT_RELEASED"
                 r_dict["problem_statement"] = None
                 if r_num != 3:
-                    r_dict["lock_reason"] = "Problem statement has not yet been released."
+                    r_dict["lock_reason"] = "Problem statement has not yet been allocated to your team."
 
             if r_num == 3:
                 if team:
@@ -370,21 +366,14 @@ async def get_round_detail(round_number: int, current_user: Optional[dict] = Dep
     if is_admin:
         r_dict["problem_statement"] = problem_doc
     else:
-        r1_doc = next((item for item in raw_rounds if int(item.get("round_number", 0)) == 1), None) or {}
-        is_released = bool(
-            r1_doc.get("problem_published", False) or
-            r1_doc.get("status") == RoundState.LIVE or
-            r.get("problem_published", False) or
-            r.get("status") == RoundState.LIVE or
-            (problem_doc and problem_doc.get("is_published", False))
-        )
-        can_see = bool(is_released and problem_doc)
+        can_see = bool(problem_doc and not (team and team.get("is_eliminated")))
         if can_see:
             r_dict["allocation_status"] = "RELEASED"
+            r_dict["problem_published"] = True
         else:
             r_dict["allocation_status"] = "NOT_RELEASED"
             if round_number in [1, 2]:
-                r_dict["lock_reason"] = "Problem statement has not yet been released."
+                r_dict["lock_reason"] = "Problem statement has not yet been allocated to your team."
 
         if round_number == 3:
             now_dt = datetime.utcnow()

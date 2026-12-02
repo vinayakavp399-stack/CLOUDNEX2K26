@@ -53,23 +53,54 @@ async def get_team_problem(
             detail=f"Team '{team}' not found on the CLOUDNEX championship grid."
         )
 
-    assigned_pid = team_doc.get("assigned_problem_id")
+    if team_doc.get("is_eliminated"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Team '{team}' is eliminated from active problem allocation."
+        )
+
+    assigned_pid = str(team_doc.get("assigned_problem_id") or "").strip()
+    if assigned_pid.upper() == "UNASSIGNED":
+        assigned_pid = ""
     assigned_pnum = team_doc.get("assigned_problem_number")
 
+    all_problems = list(problems_col.find())
     problem_doc = None
     if assigned_pid:
-        problem_doc = problems_col.find_one({"problem_id": assigned_pid})
+        problem_doc = next(
+            (p for p in all_problems if str(p.get("problem_id") or "").strip().upper() == assigned_pid.upper()),
+            None
+        )
     elif assigned_pnum:
-        problem_doc = problems_col.find_one({"problem_number": assigned_pnum})
+        try:
+            problem_doc = next(
+                (p for p in all_problems if p.get("problem_number") is not None and int(p.get("problem_number")) == int(assigned_pnum)),
+                None
+            )
+        except Exception:
+            problem_doc = None
 
+    # Auto-allocate via Google Form / Apps Script portal if registered team has no assignment yet
     if not problem_doc:
-        return {
-            "status": "PENDING_ALLOCATION",
-            "team_id": team_doc.get("team_id"),
-            "team_name": team_doc.get("team_name"),
-            "leader_name": team_doc.get("leader_name"),
-            "message": "Problem statements have not yet been distributed by Race Control."
-        }
+        now_iso = datetime.utcnow().isoformat()
+        problem_doc = _pick_balanced_problem(all_problems, teams_col)
+        if not problem_doc:
+            return {
+                "status": "PENDING_ALLOCATION",
+                "team_id": team_doc.get("team_id"),
+                "team_name": team_doc.get("team_name"),
+                "leader_name": team_doc.get("leader_name"),
+                "message": "No problem statements are seeded on the server yet."
+            }
+        allocations_col = db_manager.get_collection("allocations")
+        config_col = db_manager.get_collection("allocation_config")
+        rounds_col = db_manager.get_collection("rounds")
+        _assign_problem_to_registered_team(
+            team_doc, problem_doc, teams_col, allocations_col, now_iso, "GOOGLE_FORM_AUTO"
+        )
+        await _finalize_google_form_sync_state(
+            problems_col, rounds_col, config_col, 1, "GOOGLE_FORM_AUTO", now_iso
+        )
 
     return {
         "status": "ALLOCATED",
@@ -80,9 +111,13 @@ async def get_team_problem(
         "problem_id": problem_doc.get("problem_id"),
         "problem_number": problem_doc.get("problem_number"),
         "problem_title": problem_doc.get("title"),
+        "tagline": problem_doc.get("tagline", ""),
         "problem_tagline": problem_doc.get("tagline", ""),
         "scenario": problem_doc.get("scenario", ""),
         "description": problem_doc.get("description", ""),
+        "functional_requirements": problem_doc.get("functional_requirements", []),
+        "technical_constraints": problem_doc.get("technical_constraints", []),
+        "deliverables": problem_doc.get("deliverables", []),
         "allocated_at": team_doc.get("allocated_at") or datetime.utcnow().isoformat()
     }
 

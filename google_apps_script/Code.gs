@@ -998,9 +998,9 @@ function getAllocationsFromSheet(skipFormAutoAllocate) {
     var headers = fData[0];
     var colTid = -1, colTname = -1, colLeader = -1, colEmail = -1, colProb = -1;
     for (var c = 0; c < headers.length; c++) {
-      var h = String(headers[c] || "").toLowerCase();
-      if (colTid === -1 && (h.indexOf("team id") !== -1 || h === "teamid" || h === "team_id")) colTid = c;
-      else if (colTname === -1 && (h.indexOf("team name") !== -1 || h === "team")) colTname = c;
+      var h = String(headers[c] || "").toLowerCase().trim();
+      if (colTid === -1 && (h.indexOf("team id") !== -1 || h.indexOf("team code") !== -1 || h === "teamid" || h === "team_id" || h === "id")) colTid = c;
+      else if (colTname === -1 && (h.indexOf("team name") !== -1 || h.indexOf("team") !== -1)) colTname = c;
       else if (colLeader === -1 && (h.indexOf("leader") !== -1 || h.indexOf("name") !== -1)) colLeader = c;
       else if (colEmail === -1 && h.indexOf("email") !== -1) colEmail = c;
       if (colProb === -1 && (h.indexOf("problem") !== -1 || h.indexOf("statement") !== -1)) colProb = c;
@@ -1182,11 +1182,11 @@ function onFormSubmit(e) {
 
     var teamId = "", teamName = "", leaderEmail = "", explicitProb = "";
     for (var c = 0; c < headers.length; c++) {
-      var h = String(headers[c] || "").toLowerCase();
+      var h = String(headers[c] || "").toLowerCase().trim();
       var v = String(values[c] || "").trim();
       if (!v) continue;
-      if (!teamId && (h.indexOf("team id") !== -1 || h === "teamid" || h === "team_id")) teamId = v;
-      else if (!teamName && (h.indexOf("team name") !== -1 || h === "team")) teamName = v;
+      if (!teamId && (h.indexOf("team id") !== -1 || h.indexOf("team code") !== -1 || h === "teamid" || h === "team_id" || h === "id")) teamId = v;
+      else if (!teamName && (h.indexOf("team name") !== -1 || h.indexOf("team") !== -1)) teamName = v;
       else if (!leaderEmail && h.indexOf("email") !== -1) leaderEmail = v;
       if (!explicitProb && (h.indexOf("problem") !== -1 || h.indexOf("statement") !== -1)) explicitProb = v;
     }

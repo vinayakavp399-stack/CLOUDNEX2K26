@@ -1858,7 +1858,7 @@ def _get_allocation_stats_sync():
 
     rounds_col = db_manager.get_collection("rounds")
     r1 = rounds_col.find_one({"round_number": 1}) or {}
-    is_published_status = bool(r1.get("problem_published", False))
+    is_published_status = bool(r1.get("problem_published", False) or allocated_count > 0)
 
     has_google_form_allocs = any(
         t.get("allocation_source") in ("GOOGLE_FORMS_BACKUP", "GOOGLE_FORM_AUTO")
@@ -2049,16 +2049,21 @@ async def allocate_problem_statements(
             }}
         )
 
-    # Update config
+    # Update config & auto-publish to registered teams without separate approval step
     config_col.update_one(
         {"_id": "global_allocation_config"},
         {"$set": {
             "is_finalized": True,
+            "allocated_via": "WEBSITE",
             "batch_id": batch_id,
             "last_allocated_at": now_iso,
             "updated_at": now_iso
         }}
     )
+    problems_col.update_many({}, {"$set": {"is_published": True, "updated_at": now_iso}})
+    rounds_col = db_manager.get_collection("rounds")
+    for r_n in [1, 2, 3]:
+        rounds_col.update_one({"round_number": r_n}, {"$set": {"problem_published": True, "updated_at": now_iso}})
 
     # 7. Audit Log
     audit_col.insert_one({
