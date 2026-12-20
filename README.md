@@ -42,23 +42,6 @@
 
 ---
 
-## 🔑 Pre-Seeded Championship Accounts
-
-For testing, the database automatically initializes on startup with authentic accounts:
-
-| Role | Username / Team ID | Password | Status |
-|---|---|---|---|
-| **Race Director (Admin)** | `race_director` | `Director@F1Cloud2026` | Chief Steward HQ |
-| **Team 1 (Polesitter)** | `TEAM-RED-BULL-01` | `Password@123` | Active & Qualified for R3 |
-| **Team 2 (Leader)** | `TEAM-MCLAREN-02` | `Password@123` | Active & Qualified for R3 |
-| **Team 3 (NITK)** | `TEAM-FERRARI-03` | `Password@123` | Active & Qualified for R3 |
-| **Team 4 (BMSCE)** | `TEAM-MERCEDES-04` | `Password@123` | Active (Round 2) |
-| **Team 6 (Eliminated)** | `TEAM-WILLIAMS-06` | `Password@123` | Eliminated Post-R2 |
-
-> *One-click login helper buttons are also provided directly on the login screen for testing.*
-
----
-
 ## 🚀 Quickstart Guide
 
 ### 1. Prerequisites
@@ -157,14 +140,7 @@ The complete, official 9-page Rule Book for the **CLOUDNEX Hackathon (IGNITRON 2
   - Direct download and external tab viewing options.
   - Accessible directly via the **Rules & Regulations** button in the Participant Cockpit header.
 
-### 👥 Event Coordinators
 
-| Role | Coordinator | Contact Number |
-|---|---|---|
-| **Student Coordinator** | Mr. Vinayak Pujar | +91 8088079573 |
-| **Student Coordinator** | Mr. Darshan G M | +91 7676566133 |
-| **Faculty Coordinator** | Ms. Usha T M | +91 6361736961 |
-| **Faculty Coordinator** | Ms. Pooja K R | +91 6363725690 |
 
 - **Venue**: GM Business School Auditorium, New Building, GM University, Davangere, Karnataka.
 
